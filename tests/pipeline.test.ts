@@ -1,0 +1,147 @@
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { runPipeline } from "../src/pipeline.js";
+import { runSubprocess } from "../src/subprocess.js";
+
+vi.mock("../src/subprocess.js", () => ({
+  runSubprocess: vi.fn()
+}));
+
+const runSubprocessMock = vi.mocked(runSubprocess);
+
+function latestPlanPath(cwd: string): string {
+  const runRoot = join(cwd, ".agent", "run");
+  const runIds = readdirSync(runRoot).sort();
+  const runId = runIds.at(-1);
+
+  if (!runId) {
+    throw new Error("Kein Run-Verzeichnis gefunden");
+  }
+
+  return join(runRoot, runId, "plan.md");
+}
+
+function isClaudeInvocation(command: string, args: string[]): boolean {
+  return (
+    command === "claude" ||
+    (command === "cmd.exe" && args.some((arg) => arg.includes("claude -p")))
+  );
+}
+
+describe("runPipeline", () => {
+  beforeEach(() => {
+    runSubprocessMock.mockReset();
+  });
+
+  test("runPipeline erstellt Run-Verzeichnis", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isClaudeInvocation(options.command, options.args)) {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd);
+      expect(result.success).toBe(true);
+      expect(existsSync(join(cwd, ".agent", "run", result.runId))).toBe(true);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline bricht ab wenn Claude Code fehlschlaegt (Exit != 0)", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      runSubprocessMock.mockResolvedValue({
+        exitCode: 2,
+        stdout: "",
+        stderr: "kaputt"
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Claude Code");
+      expect(runSubprocessMock).toHaveBeenCalledTimes(1);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline bricht ab wenn plan.md nicht existiert nach Claude Code", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      runSubprocessMock.mockResolvedValue({
+        exitCode: 0,
+        stdout: "",
+        stderr: ""
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("plan.md");
+      expect(runSubprocessMock).toHaveBeenCalledTimes(1);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline bricht ab wenn Codex fehlschlaegt (Exit != 0)", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      runSubprocessMock
+        .mockImplementationOnce(async () => {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+          return { exitCode: 0, stdout: "", stderr: "" };
+        })
+        .mockResolvedValueOnce({
+          exitCode: 3,
+          stdout: "",
+          stderr: "codex kaputt"
+        });
+
+      const result = await runPipeline("Implementiere Feature", cwd);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Codex CLI");
+      expect(runSubprocessMock).toHaveBeenCalledTimes(2);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline gibt success=true bei erfolgreichem Durchlauf", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      runSubprocessMock
+        .mockImplementationOnce(async () => {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+          return { exitCode: 0, stdout: "", stderr: "" };
+        })
+        .mockResolvedValueOnce({
+          exitCode: 0,
+          stdout: "",
+          stderr: ""
+        });
+
+      const result = await runPipeline("Implementiere Feature", cwd);
+
+      expect(result.success).toBe(true);
+      expect(result.runId).toMatch(/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/);
+      expect(result.planPath).toBe(join(cwd, ".agent", "run", result.runId, "plan.md"));
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});

@@ -1,0 +1,28 @@
+{
+  "name": "devkit-cli",
+  "version": "0.1.0",
+  "description": "TypeScript CLI foundation for an event-driven autonomous dev team runtime.",
+  "type": "module",
+  "bin": {
+    "devkit": "dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsx src/main.ts",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "npm run test && npm run typecheck"
+  },
+  "keywords": [
+    "cli",
+    "typescript"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^24.6.0",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

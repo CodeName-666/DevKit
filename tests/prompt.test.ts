@@ -1,0 +1,38 @@
+import { describe, expect, test } from "vitest";
+import { buildImplPrompt, buildPlanPrompt } from "../src/prompt.js";
+
+describe("prompt", () => {
+  test("buildPlanPrompt enthaelt die User-Aufgabe", () => {
+    const prompt = buildPlanPrompt({
+      task: "Implementiere Login mit JWT",
+      planPath: "/tmp/plan.md"
+    });
+
+    expect(prompt).toContain("Implementiere Login mit JWT");
+  });
+
+  test("buildPlanPrompt enthaelt den planPath", () => {
+    const prompt = buildPlanPrompt({
+      task: "Implementiere Login mit JWT",
+      planPath: "/tmp/plan.md"
+    });
+
+    expect(prompt).toContain("/tmp/plan.md");
+  });
+
+  test("buildImplPrompt enthaelt den planPath", () => {
+    const prompt = buildImplPrompt({ planPath: "/tmp/plan.md" });
+    expect(prompt).toContain("/tmp/plan.md");
+  });
+
+  test("Prompts sind nicht leer", () => {
+    const planPrompt = buildPlanPrompt({
+      task: "Implementiere Login mit JWT",
+      planPath: "/tmp/plan.md"
+    });
+    const implPrompt = buildImplPrompt({ planPath: "/tmp/plan.md" });
+
+    expect(planPrompt.trim()).not.toBe("");
+    expect(implPrompt.trim()).not.toBe("");
+  });
+});

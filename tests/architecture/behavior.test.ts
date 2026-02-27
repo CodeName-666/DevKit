@@ -1,0 +1,115 @@
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { runPipeline } from "../../src/pipeline.js";
+import { runSubprocess } from "../../src/subprocess.js";
+
+vi.mock("../../src/subprocess.js", () => ({
+  runSubprocess: vi.fn()
+}));
+
+const runSubprocessMock = vi.mocked(runSubprocess);
+
+function latestPlanPath(cwd: string): string {
+  const runRoot = join(cwd, ".agent", "run");
+  const runIds = readdirSync(runRoot).sort();
+  const runId = runIds.at(-1);
+
+  if (!runId) {
+    throw new Error("Kein Run-Verzeichnis gefunden");
+  }
+
+  return join(runRoot, runId, "plan.md");
+}
+
+function isClaudeInvocation(command: string, args: string[]): boolean {
+  return (
+    command === "claude" ||
+    (command === "cmd.exe" && args.some((arg) => arg.includes("claude -p")))
+  );
+}
+
+describe("Verhaltens-Tests", () => {
+  beforeEach(() => {
+    runSubprocessMock.mockReset();
+  });
+
+  test("pipeline fuehrt claude vor codex aus (sequentiell)", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-arch-behavior-"));
+    const callOrder: string[] = [];
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        const stepName = isClaudeInvocation(options.command, options.args)
+          ? "claude"
+          : options.command;
+        callOrder.push(stepName);
+
+        if (stepName === "claude") {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd);
+
+      expect(result.success).toBe(true);
+      expect(callOrder).toEqual(["claude", "codex"]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("pipeline bricht bei fehler ab ohne codex zu starten", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-arch-behavior-"));
+
+    try {
+      runSubprocessMock.mockResolvedValue({
+        exitCode: 11,
+        stdout: "",
+        stderr: "claude failed"
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd);
+
+      expect(result.success).toBe(false);
+      expect(runSubprocessMock).toHaveBeenCalledTimes(1);
+      const firstCall = runSubprocessMock.mock.calls[0]?.[0];
+      expect(firstCall).toBeDefined();
+      expect(isClaudeInvocation(firstCall?.command ?? "", firstCall?.args ?? [])).toBe(
+        true
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("plan.md ist einzige schnittstelle zwischen agenten", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-arch-behavior-"));
+    let codexPrompt = "";
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isClaudeInvocation(options.command, options.args)) {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+        }
+
+        if (options.command === "codex") {
+          codexPrompt = options.args[1] ?? "";
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPipeline("TASK_ABC", cwd);
+
+      expect(result.success).toBe(true);
+      expect(codexPrompt).toContain(result.planPath);
+      expect(codexPrompt).not.toContain("TASK_ABC");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
