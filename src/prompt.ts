@@ -1,13 +1,24 @@
 export type PlanPromptInput = {
   task: string;
   planPath: string;
+  sections?: string[];
 };
 
 export type ImplPromptInput = {
   planPath: string;
 };
 
+export const DEFAULT_PLAN_SECTIONS = [
+  "Ziel und Kontext",
+  "Betroffene Dateien (lesen, aendern, erstellen)",
+  "Schritt-fuer-Schritt Implementierung",
+  "Technische Details pro Schritt",
+  "Abnahmekriterien"
+];
+
 export function buildPlanPrompt(input: PlanPromptInput): string {
+  const sections = input.sections ?? DEFAULT_PLAN_SECTIONS;
+
   return [
     "Erstelle einen detaillierten Entwicklungsplan fuer folgende Aufgabe:",
     "",
@@ -18,11 +29,7 @@ export function buildPlanPrompt(input: PlanPromptInput): string {
     `Schreibe den Plan als Markdown-Datei nach: ${input.planPath}`,
     "",
     "Der Plan soll enthalten:",
-    "- Ziel und Kontext",
-    "- Betroffene Dateien (lesen, aendern, erstellen)",
-    "- Schritt-fuer-Schritt Implementierung",
-    "- Technische Details pro Schritt",
-    "- Abnahmekriterien"
+    ...sections.map((section) => `- ${section}`)
   ].join("\n");
 }
 

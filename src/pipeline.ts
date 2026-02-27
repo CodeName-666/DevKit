@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { DEFAULTS, type PipelineConfig } from "./defaults.js";
 import { buildImplPrompt, buildPlanPrompt } from "./prompt.js";
 import { createRunDir } from "./runDir.js";
 import { runSubprocess, type SubprocessResult } from "./subprocess.js";
@@ -10,21 +11,26 @@ export type PipelineResult = {
   error?: string;
 };
 
-function buildClaudeArgs(): string[] {
-  return [
+function buildClaudeArgs(config: PipelineConfig): string[] {
+  const args = [
     "-p",
     "--allowedTools",
-    "Write,Read,Edit,Bash",
+    config.claude.allowedTools,
     "--output-format",
-    "json",
+    config.claude.outputFormat,
     "--max-turns",
-    "10",
-    "--no-session-persistence"
+    String(config.claude.maxTurns)
   ];
+
+  if (!config.claude.sessionPersistence) {
+    args.push("--no-session-persistence");
+  }
+
+  return args;
 }
 
-function buildClaudeCommandLine(): string {
-  return `claude ${buildClaudeArgs().join(" ")}`;
+function buildClaudeCommandLine(config: PipelineConfig): string {
+  return `claude ${buildClaudeArgs(config).join(" ")}`;
 }
 
 function shouldUseWindowsCliBridge(): boolean {
@@ -33,12 +39,13 @@ function shouldUseWindowsCliBridge(): boolean {
 
 async function runClaudePlanningStep(
   planPrompt: string,
-  cwd: string
+  cwd: string,
+  config: PipelineConfig
 ): Promise<SubprocessResult> {
   if (shouldUseWindowsCliBridge()) {
     return runSubprocess({
       command: "cmd.exe",
-      args: ["/d", "/s", "/c", buildClaudeCommandLine()],
+      args: ["/d", "/s", "/c", buildClaudeCommandLine(config)],
       cwd,
       stdin: planPrompt
     });
@@ -46,32 +53,38 @@ async function runClaudePlanningStep(
 
   return runSubprocess({
     command: "claude",
-    args: buildClaudeArgs(),
+    args: buildClaudeArgs(config),
     cwd,
     stdin: planPrompt
   });
 }
 
-function buildCodexArgs(): string[] {
-  return [
+function buildCodexArgs(config: PipelineConfig): string[] {
+  const args = [
     "exec",
-    "-",
-    "--dangerously-bypass-approvals-and-sandbox"
+    "-"
   ];
+
+  if (config.codex.bypassApprovals) {
+    args.push("--dangerously-bypass-approvals-and-sandbox");
+  }
+
+  return args;
 }
 
-function buildCodexCommandLine(): string {
-  return `codex ${buildCodexArgs().join(" ")}`;
+function buildCodexCommandLine(config: PipelineConfig): string {
+  return `codex ${buildCodexArgs(config).join(" ")}`;
 }
 
 async function runCodexImplementationStep(
   implPrompt: string,
-  cwd: string
+  cwd: string,
+  config: PipelineConfig
 ): Promise<SubprocessResult> {
   if (shouldUseWindowsCliBridge()) {
     return runSubprocess({
       command: "cmd.exe",
-      args: ["/d", "/s", "/c", buildCodexCommandLine()],
+      args: ["/d", "/s", "/c", buildCodexCommandLine(config)],
       cwd,
       stdin: implPrompt
     });
@@ -79,7 +92,7 @@ async function runCodexImplementationStep(
 
   return runSubprocess({
     command: "codex",
-    args: buildCodexArgs(),
+    args: buildCodexArgs(config),
     cwd,
     stdin: implPrompt
   });
@@ -92,13 +105,15 @@ function formatStepError(stepName: string, result: SubprocessResult): string {
 
 export async function runPipeline(
   task: string,
-  cwd: string
+  cwd: string,
+  config: PipelineConfig = DEFAULTS
 ): Promise<PipelineResult> {
   const runDir = createRunDir(cwd);
 
   try {
+    writeFileSync(runDir.configPath, JSON.stringify(config, null, 2), "utf8");
     const planPrompt = buildPlanPrompt({ task, planPath: runDir.planPath });
-    const claudeResult = await runClaudePlanningStep(planPrompt, cwd);
+    const claudeResult = await runClaudePlanningStep(planPrompt, cwd, config);
 
     if (claudeResult.exitCode !== 0) {
       return {
@@ -119,7 +134,7 @@ export async function runPipeline(
     }
 
     const implPrompt = buildImplPrompt({ planPath: runDir.planPath });
-    const codexResult = await runCodexImplementationStep(implPrompt, cwd);
+    const codexResult = await runCodexImplementationStep(implPrompt, cwd, config);
 
     if (codexResult.exitCode !== 0) {
       return {

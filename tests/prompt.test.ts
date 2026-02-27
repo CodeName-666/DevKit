@@ -35,4 +35,16 @@ describe("prompt", () => {
     expect(planPrompt.trim()).not.toBe("");
     expect(implPrompt.trim()).not.toBe("");
   });
+
+  test("buildPlanPrompt nutzt optionale custom-sections", () => {
+    const prompt = buildPlanPrompt({
+      task: "Implementiere Login mit JWT",
+      planPath: "/tmp/plan.md",
+      sections: ["Scope", "Dateien", "Tests"]
+    });
+
+    expect(prompt).toContain("- Scope");
+    expect(prompt).toContain("- Dateien");
+    expect(prompt).toContain("- Tests");
+  });
 });

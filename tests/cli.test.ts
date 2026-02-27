@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runPipeline } from "../src/pipeline.js";
 import { runCli } from "../src/runCli.js";
@@ -7,6 +8,8 @@ vi.mock("../src/pipeline.js", () => ({
 }));
 
 const runPipelineMock = vi.mocked(runPipeline);
+const require = createRequire(import.meta.url);
+const { version } = require("../package.json") as { version: string };
 
 describe("runCli", () => {
   beforeEach(() => {
@@ -26,7 +29,7 @@ describe("runCli", () => {
     const result = await runCli(["version"]);
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe("0.1.0\n");
+    expect(result.stdout).toBe(`${version}\n`);
   });
 
   test("run ohne Aufgabe gibt Fehler", async () => {
@@ -49,7 +52,52 @@ describe("runCli", () => {
 
     expect(runPipelineMock).toHaveBeenCalledWith(
       "Implementiere Feature X",
-      process.cwd()
+      process.cwd(),
+      {
+        claude: {
+          allowedTools: "Write,Read,Edit,Bash",
+          outputFormat: "json",
+          maxTurns: 10,
+          sessionPersistence: false
+        },
+        codex: {
+          bypassApprovals: true
+        }
+      }
+    );
+  });
+
+  test("run mit Optionen ueberschreibt Config-Werte", async () => {
+    runPipelineMock.mockResolvedValue({
+      success: true,
+      runId: "2026-02-27_14-30-05",
+      planPath: "/tmp/plan.md"
+    });
+
+    await runCli([
+      "run",
+      "Implementiere",
+      "Feature",
+      "--max-turns",
+      "5",
+      "--tools",
+      "Read,Write"
+    ]);
+
+    expect(runPipelineMock).toHaveBeenCalledWith(
+      "Implementiere Feature",
+      process.cwd(),
+      {
+        claude: {
+          allowedTools: "Read,Write",
+          outputFormat: "json",
+          maxTurns: 5,
+          sessionPersistence: false
+        },
+        codex: {
+          bypassApprovals: true
+        }
+      }
     );
   });
 
@@ -98,5 +146,13 @@ describe("runCli", () => {
     expect(result.code).toBe(1);
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain("Unknown command");
+  });
+
+  test("run mit ungueltiger option gibt Fehler", async () => {
+    const result = await runCli(["run", "Task", "--unknown"]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Unbekannte Option");
+    expect(runPipelineMock).not.toHaveBeenCalled();
   });
 });

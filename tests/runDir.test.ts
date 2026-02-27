@@ -30,7 +30,9 @@ describe("runDir", () => {
       const runDir = createRunDir(cwd);
       expect(isAbsolute(runDir.basePath)).toBe(true);
       expect(isAbsolute(runDir.planPath)).toBe(true);
+      expect(isAbsolute(runDir.configPath)).toBe(true);
       expect(runDir.planPath).toBe(join(runDir.basePath, "plan.md"));
+      expect(runDir.configPath).toBe(join(runDir.basePath, "config.json"));
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -48,6 +50,7 @@ describe("runDir", () => {
     try {
       const runDir = createRunDir(cwd);
       expect(runDir.planPath.endsWith("plan.md")).toBe(true);
+      expect(runDir.configPath.endsWith("config.json")).toBe(true);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

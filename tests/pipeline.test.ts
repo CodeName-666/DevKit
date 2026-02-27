@@ -1,7 +1,8 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { type PipelineConfig } from "../src/defaults.js";
 import { runPipeline } from "../src/pipeline.js";
 import { runSubprocess } from "../src/subprocess.js";
 
@@ -21,6 +22,18 @@ function latestPlanPath(cwd: string): string {
   }
 
   return join(runRoot, runId, "plan.md");
+}
+
+function latestRunId(cwd: string): string {
+  const runRoot = join(cwd, ".agent", "run");
+  const runIds = readdirSync(runRoot).sort();
+  const runId = runIds.at(-1);
+
+  if (!runId) {
+    throw new Error("Kein Run-Verzeichnis gefunden");
+  }
+
+  return runId;
 }
 
 function isClaudeInvocation(command: string, args: string[]): boolean {
@@ -50,6 +63,9 @@ describe("runPipeline", () => {
       const result = await runPipeline("Implementiere Feature", cwd);
       expect(result.success).toBe(true);
       expect(existsSync(join(cwd, ".agent", "run", result.runId))).toBe(true);
+      expect(existsSync(join(cwd, ".agent", "run", result.runId, "config.json"))).toBe(
+        true
+      );
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -140,6 +156,54 @@ describe("runPipeline", () => {
       expect(result.success).toBe(true);
       expect(result.runId).toMatch(/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/);
       expect(result.planPath).toBe(join(cwd, ".agent", "run", result.runId, "plan.md"));
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline nutzt uebergebene custom-config", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+    const config: PipelineConfig = {
+      claude: {
+        allowedTools: "Read,Write",
+        outputFormat: "json",
+        maxTurns: 3,
+        sessionPersistence: true
+      },
+      codex: {
+        bypassApprovals: false
+      }
+    };
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isClaudeInvocation(options.command, options.args)) {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd, config);
+
+      expect(result.success).toBe(true);
+
+      const firstCall = runSubprocessMock.mock.calls[0]?.[0];
+      const secondCall = runSubprocessMock.mock.calls[1]?.[0];
+      const firstArgsText = (firstCall?.args ?? []).join(" ");
+      const secondArgsText = (secondCall?.args ?? []).join(" ");
+      expect(firstArgsText).toContain("Read,Write");
+      expect(firstArgsText).toContain("3");
+      expect(firstArgsText).not.toContain("--no-session-persistence");
+      expect(secondArgsText).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+
+      const persistedConfig = JSON.parse(
+        readFileSync(
+          join(cwd, ".agent", "run", latestRunId(cwd), "config.json"),
+          "utf8"
+        )
+      ) as PipelineConfig;
+      expect(persistedConfig).toEqual(config);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
