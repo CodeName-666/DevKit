@@ -66,6 +66,12 @@ describe("runPipeline", () => {
       expect(existsSync(join(cwd, ".agent", "run", result.runId, "config.json"))).toBe(
         true
       );
+      expect(
+        existsSync(join(cwd, ".agent", "run", result.runId, "claude.stdout"))
+      ).toBe(true);
+      expect(
+        existsSync(join(cwd, ".agent", "run", result.runId, "claude.stderr"))
+      ).toBe(true);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -97,15 +103,28 @@ describe("runPipeline", () => {
     try {
       runSubprocessMock.mockResolvedValue({
         exitCode: 0,
-        stdout: "",
+        stdout: JSON.stringify({
+          subtype: "error_max_turns",
+          is_error: false,
+          result: "Max turns reached before file write"
+        }),
         stderr: ""
       });
 
       const result = await runPipeline("Implementiere Feature", cwd);
+      const runId = latestRunId(cwd);
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("plan.md");
+      expect(result.error).toContain("subtype=error_max_turns");
+      expect(result.error).toContain("Max turns reached");
       expect(runSubprocessMock).toHaveBeenCalledTimes(1);
+      expect(
+        readFileSync(join(cwd, ".agent", "run", runId, "claude.stdout"), "utf8")
+      ).toContain("error_max_turns");
+      expect(
+        readFileSync(join(cwd, ".agent", "run", runId, "claude.stderr"), "utf8")
+      ).toBe("");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

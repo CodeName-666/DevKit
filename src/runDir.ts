@@ -6,6 +6,8 @@ export type RunDir = {
   basePath: string;
   planPath: string;
   configPath: string;
+  claudeStdoutPath: string;
+  claudeStderrPath: string;
 };
 
 function pad(value: number): string {
@@ -28,8 +30,10 @@ export function createRunDir(cwd: string): RunDir {
   const basePath = resolve(cwd, ".agent", "run", id);
   const planPath = join(basePath, "plan.md");
   const configPath = join(basePath, "config.json");
+  const claudeStdoutPath = join(basePath, "claude.stdout");
+  const claudeStderrPath = join(basePath, "claude.stderr");
 
   mkdirSync(basePath, { recursive: true });
 
-  return { id, basePath, planPath, configPath };
+  return { id, basePath, planPath, configPath, claudeStdoutPath, claudeStderrPath };
 }

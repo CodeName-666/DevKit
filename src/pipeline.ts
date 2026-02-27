@@ -103,6 +103,55 @@ function formatStepError(stepName: string, result: SubprocessResult): string {
   return `${stepName} fehlgeschlagen (exit ${result.exitCode}): ${details}`;
 }
 
+function summarizeClaudeOutput(stdout: string): string {
+  const lines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  const summary = lines
+    .slice()
+    .reverse()
+    .map((line) => {
+      if (!line.startsWith("{") || !line.endsWith("}")) {
+        return "";
+      }
+
+      try {
+        const parsed = JSON.parse(line) as {
+          subtype?: unknown;
+          result?: unknown;
+          is_error?: unknown;
+        };
+        const parts: string[] = [];
+
+        if (typeof parsed.subtype === "string") {
+          parts.push(`subtype=${parsed.subtype}`);
+        }
+
+        if (typeof parsed.is_error === "boolean") {
+          parts.push(`is_error=${parsed.is_error}`);
+        }
+
+        if (typeof parsed.result === "string" && parsed.result.trim() !== "") {
+          const compact = parsed.result.replace(/\s+/g, " ").trim().slice(0, 240);
+          parts.push(`result=${compact}`);
+        }
+
+        return parts.join(", ");
+      } catch {
+        return "";
+      }
+    })
+    .find((value) => value !== "");
+
+  if (summary) {
+    return summary;
+  }
+
+  return stdout.replace(/\s+/g, " ").trim().slice(0, 240);
+}
+
 export async function runPipeline(
   task: string,
   cwd: string,
@@ -114,6 +163,8 @@ export async function runPipeline(
     writeFileSync(runDir.configPath, JSON.stringify(config, null, 2), "utf8");
     const planPrompt = buildPlanPrompt({ task, planPath: runDir.planPath });
     const claudeResult = await runClaudePlanningStep(planPrompt, cwd, config);
+    writeFileSync(runDir.claudeStdoutPath, claudeResult.stdout, "utf8");
+    writeFileSync(runDir.claudeStderrPath, claudeResult.stderr, "utf8");
 
     if (claudeResult.exitCode !== 0) {
       return {
@@ -125,11 +176,19 @@ export async function runPipeline(
     }
 
     if (!existsSync(runDir.planPath)) {
+      const summary = summarizeClaudeOutput(claudeResult.stdout);
+      const details =
+        summary === ""
+          ? ""
+          : ` Claude-Ausgabe: ${summary}`;
       return {
         success: false,
         runId: runDir.id,
         planPath: runDir.planPath,
-        error: `Claude Code hat keine plan.md erzeugt: ${runDir.planPath}`
+        error:
+          `Claude Code hat keine plan.md erzeugt: ${runDir.planPath}.` +
+          ` Logs: ${runDir.claudeStdoutPath}, ${runDir.claudeStderrPath}.` +
+          details
       };
     }
 
