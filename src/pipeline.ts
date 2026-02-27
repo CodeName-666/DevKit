@@ -1,4 +1,5 @@
 import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { DEFAULTS, type PipelineConfig } from "./defaults.js";
 import { buildImplPrompt, buildPlanPrompt } from "./prompt.js";
 import { createRunDir } from "./runDir.js";
@@ -12,15 +13,7 @@ export type PipelineResult = {
 };
 
 function buildClaudeArgs(config: PipelineConfig): string[] {
-  const args = [
-    "-p",
-    "--allowedTools",
-    config.claude.allowedTools,
-    "--output-format",
-    config.claude.outputFormat,
-    "--max-turns",
-    String(config.claude.maxTurns)
-  ];
+  const args = ["-p", "--allowedTools", config.claude.allowedTools, "--output-format", config.claude.outputFormat, "--max-turns", String(config.claude.maxTurns)];
 
   if (!config.claude.sessionPersistence) {
     args.push("--no-session-persistence");
@@ -33,19 +26,48 @@ function buildClaudeCommandLine(config: PipelineConfig): string {
   return `claude ${buildClaudeArgs(config).join(" ")}`;
 }
 
-function shouldUseWindowsCliBridge(): boolean {
+type CliRuntime = "native" | "windows-cmd";
+
+function resolveCliRuntime(): CliRuntime {
   return (
     process.platform === "win32" ||
     (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME))
-  );
+  )
+    ? "windows-cmd"
+    : "native";
+}
+
+function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
+  if (runtime !== "windows-cmd") {
+    return filePath;
+  }
+
+  if (/^[A-Za-z]:[\\/]/.test(filePath)) {
+    return filePath;
+  }
+
+  const mappedPath = /^\/mnt\/([A-Za-z])\/(.*)$/.exec(filePath);
+  if (!mappedPath) {
+    return filePath;
+  }
+
+  const [, driveMatch, restMatch] = mappedPath;
+  if (!driveMatch || restMatch === undefined) {
+    return filePath;
+  }
+
+  const drive = driveMatch.toUpperCase();
+  const rest = restMatch.replace(/\//g, "\\");
+  return `${drive}:\\${rest}`;
 }
 
 async function runClaudePlanningStep(
   planPrompt: string,
   cwd: string,
-  config: PipelineConfig
+  config: PipelineConfig,
+  runtime: CliRuntime
 ): Promise<SubprocessResult> {
-  if (shouldUseWindowsCliBridge()) {
+  if (runtime === "windows-cmd") {
     return runSubprocess({
       command: "cmd.exe",
       args: ["/d", "/s", "/c", buildClaudeCommandLine(config)],
@@ -63,10 +85,7 @@ async function runClaudePlanningStep(
 }
 
 function buildCodexArgs(config: PipelineConfig): string[] {
-  const args = [
-    "exec",
-    "-"
-  ];
+  const args = ["exec", "-"];
 
   if (config.codex.bypassApprovals) {
     args.push("--dangerously-bypass-approvals-and-sandbox");
@@ -82,9 +101,10 @@ function buildCodexCommandLine(config: PipelineConfig): string {
 async function runCodexImplementationStep(
   implPrompt: string,
   cwd: string,
-  config: PipelineConfig
+  config: PipelineConfig,
+  runtime: CliRuntime
 ): Promise<SubprocessResult> {
-  if (shouldUseWindowsCliBridge()) {
+  if (runtime === "windows-cmd") {
     return runSubprocess({
       command: "cmd.exe",
       args: ["/d", "/s", "/c", buildCodexCommandLine(config)],
@@ -125,53 +145,22 @@ function firstStatusLine(result: SubprocessResult): string {
   return (firstLine ?? "kein output").slice(0, 240);
 }
 
-function summarizeClaudeOutput(stdout: string): string {
-  const lines = stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-
-  const summary = lines
-    .slice()
-    .reverse()
-    .map((line) => {
-      if (!line.startsWith("{") || !line.endsWith("}")) {
-        return "";
-      }
-
-      try {
-        const parsed = JSON.parse(line) as {
-          subtype?: unknown;
-          result?: unknown;
-          is_error?: unknown;
-        };
-        const parts: string[] = [];
-
-        if (typeof parsed.subtype === "string") {
-          parts.push(`subtype=${parsed.subtype}`);
-        }
-
-        if (typeof parsed.is_error === "boolean") {
-          parts.push(`is_error=${parsed.is_error}`);
-        }
-
-        if (typeof parsed.result === "string" && parsed.result.trim() !== "") {
-          const compact = parsed.result.replace(/\s+/g, " ").trim().slice(0, 240);
-          parts.push(`result=${compact}`);
-        }
-
-        return parts.join(", ");
-      } catch {
-        return "";
-      }
-    })
-    .find((value) => value !== "");
-
-  if (summary) {
-    return summary;
+async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
+  if (!existsSync(join(cwd, ".git"))) {
+    return null;
   }
 
-  return stdout.replace(/\s+/g, " ").trim().slice(0, 240);
+  const result = await runSubprocess({
+    command: "git",
+    args: ["status", "--porcelain", "--untracked-files=all"],
+    cwd
+  });
+
+  if (result.exitCode !== 0) {
+    return null;
+  }
+
+  return result.stdout;
 }
 
 export async function runPipeline(
@@ -185,10 +174,17 @@ export async function runPipeline(
 
   try {
     writeFileSync(runDir.configPath, JSON.stringify(config, null, 2), "utf8");
-    const planPrompt = buildPlanPrompt({ task, planPath: runDir.planPath });
+    const claudeRuntime = resolveCliRuntime();
+    const claudePlanPath = adaptPathForRuntime(runDir.planPath, claudeRuntime);
+    const planPrompt = buildPlanPrompt({ task, planPath: claudePlanPath });
     onStatus?.("[devkit] Schritt 1/2: Claude Code (Planung) ...");
     const claudeStart = Date.now();
-    const claudeResult = await runClaudePlanningStep(planPrompt, cwd, config);
+    const claudeResult = await runClaudePlanningStep(
+      planPrompt,
+      cwd,
+      config,
+      claudeRuntime
+    );
     const claudeDuration = formatDuration(Date.now() - claudeStart);
     writeFileSync(runDir.claudeStdoutPath, claudeResult.stdout, "utf8");
     writeFileSync(runDir.claudeStderrPath, claudeResult.stderr, "utf8");
@@ -209,7 +205,11 @@ export async function runPipeline(
       onStatus?.(
         `[devkit] Claude Code hat keine plan.md erzeugt (${claudeDuration})`
       );
-      const summary = summarizeClaudeOutput(claudeResult.stdout);
+      const summary = firstStatusLine({
+        exitCode: 0,
+        stdout: claudeResult.stdout,
+        stderr: ""
+      });
       const details =
         summary === ""
           ? ""
@@ -226,11 +226,21 @@ export async function runPipeline(
     }
 
     onStatus?.(`[devkit] Claude Code abgeschlossen (${claudeDuration})`);
-    const implPrompt = buildImplPrompt({ planPath: runDir.planPath });
+    const codexRuntime = resolveCliRuntime();
+    const codexPlanPath = adaptPathForRuntime(runDir.planPath, codexRuntime);
+    const implPrompt = buildImplPrompt({ planPath: codexPlanPath });
     onStatus?.("[devkit] Schritt 2/2: Codex CLI (Implementierung) ...");
+    const gitStatusBefore = await readGitStatusSnapshot(cwd);
     const codexStart = Date.now();
-    const codexResult = await runCodexImplementationStep(implPrompt, cwd, config);
+    const codexResult = await runCodexImplementationStep(
+      implPrompt,
+      cwd,
+      config,
+      codexRuntime
+    );
     const codexDuration = formatDuration(Date.now() - codexStart);
+    writeFileSync(runDir.codexStdoutPath, codexResult.stdout, "utf8");
+    writeFileSync(runDir.codexStderrPath, codexResult.stderr, "utf8");
 
     if (codexResult.exitCode !== 0) {
       onStatus?.(
@@ -240,7 +250,26 @@ export async function runPipeline(
         success: false,
         runId: runDir.id,
         planPath: runDir.planPath,
-        error: formatStepError("Codex CLI", codexResult)
+        error:
+          `${formatStepError("Codex CLI", codexResult)}.` +
+          ` Logs: ${runDir.codexStdoutPath}, ${runDir.codexStderrPath}`
+      };
+    }
+
+    const gitStatusAfter = await readGitStatusSnapshot(cwd);
+    if (
+      gitStatusBefore !== null &&
+      gitStatusAfter !== null &&
+      gitStatusBefore === gitStatusAfter
+    ) {
+      onStatus?.(`[devkit] Codex CLI ohne Aenderungen (${codexDuration})`);
+      return {
+        success: false,
+        runId: runDir.id,
+        planPath: runDir.planPath,
+        error:
+          `Codex CLI hat keine Dateiaenderungen erzeugt.` +
+          ` Logs: ${runDir.codexStdoutPath}, ${runDir.codexStderrPath}`
       };
     }
 

@@ -37,6 +37,20 @@ function isCodexInvocation(command: string, args: string[]): boolean {
   );
 }
 
+function toWindowsPath(path: string): string {
+  const mappedPath = /^\/mnt\/([A-Za-z])\/(.*)$/.exec(path);
+  if (!mappedPath) {
+    return path;
+  }
+
+  const [, driveMatch, restMatch] = mappedPath;
+  if (!driveMatch || restMatch === undefined) {
+    return path;
+  }
+
+  return `${driveMatch.toUpperCase()}:\\${restMatch.replace(/\//g, "\\")}`;
+}
+
 describe("Verhaltens-Tests", () => {
   beforeEach(() => {
     runSubprocessMock.mockReset();
@@ -98,6 +112,7 @@ describe("Verhaltens-Tests", () => {
   test("plan.md ist einzige schnittstelle zwischen agenten", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-arch-behavior-"));
     let codexPrompt = "";
+    let codexUsesCmdBridge = false;
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
@@ -107,6 +122,7 @@ describe("Verhaltens-Tests", () => {
 
         if (isCodexInvocation(options.command, options.args)) {
           codexPrompt = options.stdin ?? options.args[1] ?? "";
+          codexUsesCmdBridge = options.command === "cmd.exe";
         }
 
         return { exitCode: 0, stdout: "", stderr: "" };
@@ -115,7 +131,10 @@ describe("Verhaltens-Tests", () => {
       const result = await runPipeline("TASK_ABC", cwd);
 
       expect(result.success).toBe(true);
-      expect(codexPrompt).toContain(result.planPath);
+      const expectedPlanPath = codexUsesCmdBridge
+        ? toWindowsPath(result.planPath)
+        : result.planPath;
+      expect(codexPrompt).toContain(expectedPlanPath);
       expect(codexPrompt).not.toContain("TASK_ABC");
     } finally {
       rmSync(cwd, { recursive: true, force: true });

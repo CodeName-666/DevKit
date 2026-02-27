@@ -33,10 +33,14 @@ describe("runDir", () => {
       expect(isAbsolute(runDir.configPath)).toBe(true);
       expect(isAbsolute(runDir.claudeStdoutPath)).toBe(true);
       expect(isAbsolute(runDir.claudeStderrPath)).toBe(true);
+      expect(isAbsolute(runDir.codexStdoutPath)).toBe(true);
+      expect(isAbsolute(runDir.codexStderrPath)).toBe(true);
       expect(runDir.planPath).toBe(join(runDir.basePath, "plan.md"));
       expect(runDir.configPath).toBe(join(runDir.basePath, "config.json"));
       expect(runDir.claudeStdoutPath).toBe(join(runDir.basePath, "claude.stdout"));
       expect(runDir.claudeStderrPath).toBe(join(runDir.basePath, "claude.stderr"));
+      expect(runDir.codexStdoutPath).toBe(join(runDir.basePath, "codex.stdout"));
+      expect(runDir.codexStderrPath).toBe(join(runDir.basePath, "codex.stderr"));
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -57,6 +61,8 @@ describe("runDir", () => {
       expect(runDir.configPath.endsWith("config.json")).toBe(true);
       expect(runDir.claudeStdoutPath.endsWith("claude.stdout")).toBe(true);
       expect(runDir.claudeStderrPath.endsWith("claude.stderr")).toBe(true);
+      expect(runDir.codexStdoutPath.endsWith("codex.stdout")).toBe(true);
+      expect(runDir.codexStderrPath.endsWith("codex.stderr")).toBe(true);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

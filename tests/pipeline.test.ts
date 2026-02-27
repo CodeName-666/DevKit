@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -43,6 +51,13 @@ function isClaudeInvocation(command: string, args: string[]): boolean {
   );
 }
 
+function isCodexInvocation(command: string, args: string[]): boolean {
+  return (
+    command === "codex" ||
+    (command === "cmd.exe" && args.some((arg) => arg.includes("codex exec")))
+  );
+}
+
 describe("runPipeline", () => {
   beforeEach(() => {
     runSubprocessMock.mockReset();
@@ -71,6 +86,12 @@ describe("runPipeline", () => {
       ).toBe(true);
       expect(
         existsSync(join(cwd, ".agent", "run", result.runId, "claude.stderr"))
+      ).toBe(true);
+      expect(
+        existsSync(join(cwd, ".agent", "run", result.runId, "codex.stdout"))
+      ).toBe(true);
+      expect(
+        existsSync(join(cwd, ".agent", "run", result.runId, "codex.stderr"))
       ).toBe(true);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -116,7 +137,7 @@ describe("runPipeline", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("plan.md");
-      expect(result.error).toContain("subtype=error_max_turns");
+      expect(result.error).toContain("error_max_turns");
       expect(result.error).toContain("Max turns reached");
       expect(runSubprocessMock).toHaveBeenCalledTimes(1);
       expect(
@@ -150,6 +171,48 @@ describe("runPipeline", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("Codex CLI");
       expect(runSubprocessMock).toHaveBeenCalledTimes(2);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline bricht ab wenn Codex keine Dateiaenderungen erzeugt", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    let gitStatusCalls = 0;
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isClaudeInvocation(options.command, options.args)) {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+
+        if (options.command === "git") {
+          gitStatusCalls += 1;
+          return { exitCode: 0, stdout: " M src/main.ts\n", stderr: "" };
+        }
+
+        if (isCodexInvocation(options.command, options.args)) {
+          return { exitCode: 0, stdout: "no diff", stderr: "" };
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd);
+      const runId = latestRunId(cwd);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("keine Dateiaenderungen");
+      expect(result.error).toContain("codex.stdout");
+      expect(gitStatusCalls).toBe(2);
+      expect(
+        readFileSync(join(cwd, ".agent", "run", runId, "codex.stdout"), "utf8")
+      ).toContain("no diff");
+      expect(
+        readFileSync(join(cwd, ".agent", "run", runId, "codex.stderr"), "utf8")
+      ).toBe("");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
