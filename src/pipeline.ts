@@ -34,7 +34,10 @@ function buildClaudeCommandLine(config: PipelineConfig): string {
 }
 
 function shouldUseWindowsCliBridge(): boolean {
-  return process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME);
+  return (
+    process.platform === "win32" ||
+    (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME))
+  );
 }
 
 async function runClaudePlanningStep(
