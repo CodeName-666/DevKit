@@ -1,0 +1,3 @@
+template: |
+  Lies den Entwicklungsplan in {{planPath}} und setze ihn vollstaendig um.
+  Halte dich exakt an die Schritte im Plan.

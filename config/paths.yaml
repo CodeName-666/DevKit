@@ -1,0 +1,11 @@
+runDirectory:
+  base: ".agent"
+  subdir: "run"
+  timestampFormat: "YYYY-MM-DD_HH-mm-ss"
+files:
+  plan: "plan.md"
+  config: "config.json"
+  claudeStdout: "claude.stdout"
+  claudeStderr: "claude.stderr"
+  codexStdout: "codex.stdout"
+  codexStderr: "codex.stderr"

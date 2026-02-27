@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { getConfig, renderConfigTemplate } from "./config/runtime.js";
 import { mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
 import { runPipeline } from "./pipeline.js";
 
@@ -17,6 +18,13 @@ type ParsedRunArgs = {
 const require = createRequire(import.meta.url);
 const { version: VERSION } = require("../package.json") as { version: string };
 
+function formatMessage(
+  template: string,
+  values: Record<string, unknown> = {}
+): string {
+  return renderConfigTemplate(template, values);
+}
+
 function parsePositiveInt(raw: string): number | null {
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed <= 0) {
@@ -29,6 +37,7 @@ function parsePositiveInt(raw: string): number | null {
 function parseRunArgs(args: string[]): ParsedRunArgs {
   const taskParts: string[] = [];
   const overrides: PipelineConfigOverrides = {};
+  const errors = getConfig().messages.cli.errors;
 
   for (let i = 0; i < args.length; i += 1) {
     const current = args[i];
@@ -39,7 +48,7 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
     if (current === "--max-turns") {
       const value = args[i + 1];
       if (!value) {
-        return { task: "", overrides, error: "Fehlender Wert fuer --max-turns." };
+        return { task: "", overrides, error: errors.missingMaxTurns };
       }
 
       const maxTurns = parsePositiveInt(value);
@@ -47,7 +56,7 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
         return {
           task: "",
           overrides,
-          error: "--max-turns erwartet eine positive Ganzzahl."
+          error: errors.invalidMaxTurns
         };
       }
 
@@ -59,7 +68,7 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
     if (current === "--tools") {
       const value = args[i + 1];
       if (!value) {
-        return { task: "", overrides, error: "Fehlender Wert fuer --tools." };
+        return { task: "", overrides, error: errors.missingTools };
       }
 
       overrides.claude = { ...(overrides.claude ?? {}), allowedTools: value };
@@ -68,7 +77,11 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
     }
 
     if (current.startsWith("--")) {
-      return { task: "", overrides, error: `Unbekannte Option: ${current}` };
+      return {
+        task: "",
+        overrides,
+        error: formatMessage(errors.unknownOption, { option: current })
+      };
     }
 
     taskParts.push(current);
@@ -78,17 +91,19 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
 }
 
 function usageText(): string {
+  const usage = getConfig().messages.cli.usage;
+
   return [
-    "Usage: devkit <command> [options]",
+    usage.header,
     "",
     "Commands:",
-    "  run <aufgabe>       Plan erstellen und implementieren",
-    "  help                Show this help",
-    "  version             Show CLI version",
+    `  ${usage.commands.run}`,
+    `  ${usage.commands.help}`,
+    `  ${usage.commands.version}`,
     "",
-    "Options fuer 'run':",
-    "  --max-turns <n>     Max Claude-Turns (default: 10)",
-    "  --tools <list>      Erlaubte Tools (default: Write,Read,Edit,Bash)"
+    usage.options.header,
+    `  ${usage.options.maxTurns}`,
+    `  ${usage.options.tools}`
   ].join("\n");
 }
 
@@ -104,6 +119,8 @@ export async function runCli(args: string[]): Promise<CliResult> {
   }
 
   if (command === "run") {
+    const cliErrors = getConfig().messages.cli.errors;
+    const cliSuccess = getConfig().messages.cli.success;
     const parsed = parseRunArgs(rest);
     if (parsed.error) {
       return {
@@ -118,7 +135,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
       return {
         code: 1,
         stdout: "",
-        stderr: "Aufgabe fehlt. Nutzung: devkit run \"<aufgabe>\".\n"
+        stderr: `${cliErrors.missingTask}\n`
       };
     }
 
@@ -135,16 +152,16 @@ export async function runCli(args: string[]): Promise<CliResult> {
       return {
         code: 1,
         stdout: "",
-        stderr: `${pipelineResult.error ?? "Pipeline fehlgeschlagen."}\n`
+        stderr: `${pipelineResult.error ?? cliErrors.pipelineFailed}\n`
       };
     }
 
     return {
       code: 0,
       stdout: [
-        "Run erfolgreich.",
-        `Run-ID: ${pipelineResult.runId}`,
-        `Plan: ${pipelineResult.planPath}`,
+        cliSuccess.runComplete,
+        formatMessage(cliSuccess.runId, { runId: pipelineResult.runId }),
+        formatMessage(cliSuccess.planPath, { planPath: pipelineResult.planPath }),
         ""
       ].join("\n"),
       stderr: ""
@@ -154,6 +171,8 @@ export async function runCli(args: string[]): Promise<CliResult> {
   return {
     code: 1,
     stdout: "",
-    stderr: `Unknown command: ${command}\nRun "devkit help" for usage.\n`
+    stderr: `${formatMessage(getConfig().messages.cli.errors.unknownCommand, {
+      command
+    })}\n`
   };
 }

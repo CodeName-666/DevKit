@@ -1,0 +1,30 @@
+import { describe, expect, test } from "vitest";
+import { renderTemplate } from "../src/config/template.js";
+
+describe("template", () => {
+  test("ersetzt einfache Platzhalter", () => {
+    const result = renderTemplate("Hallo {{name}}", { name: "DevKit" });
+    expect(result).toBe("Hallo DevKit");
+  });
+
+  test("ersetzt verschachtelte Platzhalter", () => {
+    const result = renderTemplate("Pfad: {{run.planPath}}", {
+      run: { planPath: "/tmp/plan.md" }
+    });
+    expect(result).toBe("Pfad: /tmp/plan.md");
+  });
+
+  test("rendert Array-Sektionen", () => {
+    const result = renderTemplate("{{#items}}- {{.}}\n{{/items}}", {
+      items: ["A", "B", "C"]
+    });
+    expect(result).toContain("- A");
+    expect(result).toContain("- B");
+    expect(result).toContain("- C");
+  });
+
+  test("laesst unbekannte Platzhalter unveraendert", () => {
+    const result = renderTemplate("Wert: {{unknown}}", {});
+    expect(result).toBe("Wert: {{unknown}}");
+  });
+});

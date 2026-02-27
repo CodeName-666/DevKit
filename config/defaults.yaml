@@ -1,0 +1,7 @@
+claude:
+  allowedTools: "Write,Read,Edit,Bash"
+  outputFormat: "json"
+  maxTurns: 10
+  sessionPersistence: false
+codex:
+  bypassApprovals: true

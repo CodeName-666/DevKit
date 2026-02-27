@@ -1,5 +1,6 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { getConfig, renderConfigTemplate } from "./config/runtime.js";
 import { DEFAULTS, type PipelineConfig } from "./defaults.js";
 import { buildImplPrompt, buildPlanPrompt } from "./prompt.js";
 import { createRunDir } from "./runDir.js";
@@ -122,8 +123,9 @@ async function runCodexImplementationStep(
 }
 
 function formatStepError(stepName: string, result: SubprocessResult): string {
-  const details = result.stderr.trim() || result.stdout.trim() || "kein output";
-  return `${stepName} fehlgeschlagen (exit ${result.exitCode}): ${details}`;
+  const errors = getConfig().messages.pipeline.errors;
+  const details = result.stderr.trim() || result.stdout.trim() || errors.noOutput;
+  return renderConfigTemplate(errors.stepFailed, { stepName, exitCode: result.exitCode, details });
 }
 
 function formatDuration(ms: number): string {
@@ -132,9 +134,10 @@ function formatDuration(ms: number): string {
 }
 
 function firstStatusLine(result: SubprocessResult): string {
+  const noOutput = getConfig().messages.pipeline.errors.noOutput;
   const content = result.stderr.trim() || result.stdout.trim();
   if (content === "") {
-    return "kein output";
+    return noOutput;
   }
 
   const firstLine = content
@@ -142,7 +145,7 @@ function firstStatusLine(result: SubprocessResult): string {
     .map((line) => line.trim())
     .find((line) => line !== "");
 
-  return (firstLine ?? "kein output").slice(0, 240);
+  return (firstLine ?? noOutput).slice(0, 240);
 }
 
 async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
@@ -169,15 +172,18 @@ export async function runPipeline(
   config: PipelineConfig = DEFAULTS,
   onStatus?: (msg: string) => void
 ): Promise<PipelineResult> {
+  const pipelineMessages = getConfig().messages.pipeline;
+  const statusMessages = pipelineMessages.status;
+  const errorMessages = pipelineMessages.errors;
   const runDir = createRunDir(cwd);
-  onStatus?.(`[devkit] Run gestartet (ID: ${runDir.id})`);
+  onStatus?.(renderConfigTemplate(statusMessages.runStarted, { runId: runDir.id }));
 
   try {
     writeFileSync(runDir.configPath, JSON.stringify(config, null, 2), "utf8");
     const claudeRuntime = resolveCliRuntime();
     const claudePlanPath = adaptPathForRuntime(runDir.planPath, claudeRuntime);
     const planPrompt = buildPlanPrompt({ task, planPath: claudePlanPath });
-    onStatus?.("[devkit] Schritt 1/2: Claude Code (Planung) ...");
+    onStatus?.(statusMessages.step1);
     const claudeStart = Date.now();
     const claudeResult = await runClaudePlanningStep(
       planPrompt,
@@ -190,9 +196,7 @@ export async function runPipeline(
     writeFileSync(runDir.claudeStderrPath, claudeResult.stderr, "utf8");
 
     if (claudeResult.exitCode !== 0) {
-      onStatus?.(
-        `[devkit] Claude Code fehlgeschlagen (${claudeDuration}, exit ${claudeResult.exitCode}): ${firstStatusLine(claudeResult)}`
-      );
+      onStatus?.(renderConfigTemplate(errorMessages.claudeFailedStatus, { duration: claudeDuration, exitCode: claudeResult.exitCode, details: firstStatusLine(claudeResult) }));
       return {
         success: false,
         runId: runDir.id,
@@ -202,34 +206,26 @@ export async function runPipeline(
     }
 
     if (!existsSync(runDir.planPath)) {
-      onStatus?.(
-        `[devkit] Claude Code hat keine plan.md erzeugt (${claudeDuration})`
-      );
+      onStatus?.(renderConfigTemplate(errorMessages.noPlanCreatedStatus, { duration: claudeDuration }));
       const summary = firstStatusLine({
         exitCode: 0,
         stdout: claudeResult.stdout,
         stderr: ""
       });
-      const details =
-        summary === ""
-          ? ""
-          : ` Claude-Ausgabe: ${summary}`;
+      const details = summary === "" ? "" : ` Claude-Ausgabe: ${summary}`;
       return {
         success: false,
         runId: runDir.id,
         planPath: runDir.planPath,
-        error:
-          `Claude Code hat keine plan.md erzeugt: ${runDir.planPath}.` +
-          ` Logs: ${runDir.claudeStdoutPath}, ${runDir.claudeStderrPath}.` +
-          details
+        error: renderConfigTemplate(errorMessages.noPlanCreated, { planPath: runDir.planPath, claudeStdoutPath: runDir.claudeStdoutPath, claudeStderrPath: runDir.claudeStderrPath, details })
       };
     }
 
-    onStatus?.(`[devkit] Claude Code abgeschlossen (${claudeDuration})`);
+    onStatus?.(renderConfigTemplate(statusMessages.claudeComplete, { duration: claudeDuration }));
     const codexRuntime = resolveCliRuntime();
     const codexPlanPath = adaptPathForRuntime(runDir.planPath, codexRuntime);
     const implPrompt = buildImplPrompt({ planPath: codexPlanPath });
-    onStatus?.("[devkit] Schritt 2/2: Codex CLI (Implementierung) ...");
+    onStatus?.(statusMessages.step2);
     const gitStatusBefore = await readGitStatusSnapshot(cwd);
     const codexStart = Date.now();
     const codexResult = await runCodexImplementationStep(
@@ -243,16 +239,12 @@ export async function runPipeline(
     writeFileSync(runDir.codexStderrPath, codexResult.stderr, "utf8");
 
     if (codexResult.exitCode !== 0) {
-      onStatus?.(
-        `[devkit] Codex CLI fehlgeschlagen (${codexDuration}, exit ${codexResult.exitCode}): ${firstStatusLine(codexResult)}`
-      );
+      onStatus?.(renderConfigTemplate(errorMessages.codexFailedStatus, { duration: codexDuration, exitCode: codexResult.exitCode, details: firstStatusLine(codexResult) }));
       return {
         success: false,
         runId: runDir.id,
         planPath: runDir.planPath,
-        error:
-          `${formatStepError("Codex CLI", codexResult)}.` +
-          ` Logs: ${runDir.codexStdoutPath}, ${runDir.codexStderrPath}`
+        error: renderConfigTemplate(errorMessages.codexFailed, { exitCode: codexResult.exitCode, details: firstStatusLine(codexResult), codexStdoutPath: runDir.codexStdoutPath, codexStderrPath: runDir.codexStderrPath })
       };
     }
 
@@ -262,19 +254,17 @@ export async function runPipeline(
       gitStatusAfter !== null &&
       gitStatusBefore === gitStatusAfter
     ) {
-      onStatus?.(`[devkit] Codex CLI ohne Aenderungen (${codexDuration})`);
+      onStatus?.(renderConfigTemplate(statusMessages.codexNoChanges, { duration: codexDuration }));
       return {
         success: false,
         runId: runDir.id,
         planPath: runDir.planPath,
-        error:
-          `Codex CLI hat keine Dateiaenderungen erzeugt.` +
-          ` Logs: ${runDir.codexStdoutPath}, ${runDir.codexStderrPath}`
+        error: renderConfigTemplate(errorMessages.codexNoChanges, { codexStdoutPath: runDir.codexStdoutPath, codexStderrPath: runDir.codexStderrPath })
       };
     }
 
-    onStatus?.(`[devkit] Codex CLI abgeschlossen (${codexDuration})`);
-    onStatus?.(`[devkit] Run erfolgreich. Plan: ${runDir.planPath}`);
+    onStatus?.(renderConfigTemplate(statusMessages.codexComplete, { duration: codexDuration }));
+    onStatus?.(renderConfigTemplate(statusMessages.runSuccess, { planPath: runDir.planPath }));
     return {
       success: true,
       runId: runDir.id,
@@ -282,13 +272,13 @@ export async function runPipeline(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unbekannter Fehler";
-    onStatus?.(`[devkit] Pipeline abgebrochen: ${message}`);
+    onStatus?.(renderConfigTemplate(errorMessages.pipelineAbortedStatus, { message }));
 
     return {
       success: false,
       runId: runDir.id,
       planPath: runDir.planPath,
-      error: `Pipeline abgebrochen: ${message}`
+      error: renderConfigTemplate(errorMessages.pipelineAborted, { message })
     };
   }
 }

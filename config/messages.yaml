@@ -1,0 +1,43 @@
+cli:
+  usage:
+    header: "Usage: devkit <command> [options]"
+    commands:
+      run: "run <aufgabe>       Plan erstellen und implementieren"
+      help: "help                Show this help"
+      version: "version             Show CLI version"
+    options:
+      header: "Options fuer 'run':"
+      maxTurns: "--max-turns <n>     Max Claude-Turns (default: 10)"
+      tools: "--tools <list>      Erlaubte Tools (default: Write,Read,Edit,Bash)"
+  errors:
+    missingTask: "Aufgabe fehlt. Nutzung: devkit run \"<aufgabe>\"."
+    missingMaxTurns: "Fehlender Wert fuer --max-turns."
+    invalidMaxTurns: "--max-turns erwartet eine positive Ganzzahl."
+    missingTools: "Fehlender Wert fuer --tools."
+    unknownOption: "Unbekannte Option: {{option}}"
+    unknownCommand: "Unknown command: {{command}}\nRun \"devkit help\" for usage."
+    pipelineFailed: "Pipeline fehlgeschlagen."
+  success:
+    runComplete: "Run erfolgreich."
+    runId: "Run-ID: {{runId}}"
+    planPath: "Plan: {{planPath}}"
+pipeline:
+  status:
+    runStarted: "[devkit] Run gestartet (ID: {{runId}})"
+    step1: "[devkit] Schritt 1/2: Claude Code (Planung) ..."
+    step2: "[devkit] Schritt 2/2: Codex CLI (Implementierung) ..."
+    claudeComplete: "[devkit] Claude Code abgeschlossen ({{duration}})"
+    codexComplete: "[devkit] Codex CLI abgeschlossen ({{duration}})"
+    codexNoChanges: "[devkit] Codex CLI ohne Aenderungen ({{duration}})"
+    runSuccess: "[devkit] Run erfolgreich. Plan: {{planPath}}"
+  errors:
+    claudeFailedStatus: "[devkit] Claude Code fehlgeschlagen ({{duration}}, exit {{exitCode}}): {{details}}"
+    codexFailedStatus: "[devkit] Codex CLI fehlgeschlagen ({{duration}}, exit {{exitCode}}): {{details}}"
+    noPlanCreatedStatus: "[devkit] Claude Code hat keine plan.md erzeugt ({{duration}})"
+    pipelineAbortedStatus: "[devkit] Pipeline abgebrochen: {{message}}"
+    stepFailed: "{{stepName}} fehlgeschlagen (exit {{exitCode}}): {{details}}"
+    noPlanCreated: "Claude Code hat keine plan.md erzeugt: {{planPath}}. Logs: {{claudeStdoutPath}}, {{claudeStderrPath}}.{{details}}"
+    codexFailed: "Codex CLI fehlgeschlagen (exit {{exitCode}}): {{details}}. Logs: {{codexStdoutPath}}, {{codexStderrPath}}"
+    codexNoChanges: "Codex CLI hat keine Dateiaenderungen erzeugt. Logs: {{codexStdoutPath}}, {{codexStderrPath}}"
+    pipelineAborted: "Pipeline abgebrochen: {{message}}"
+    noOutput: "kein output"

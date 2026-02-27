@@ -1,3 +1,5 @@
+import { getConfig } from "./config/runtime.js";
+
 export type PipelineConfig = {
   claude: {
     allowedTools: string;
@@ -15,17 +17,9 @@ export type PipelineConfigOverrides = {
   codex?: Partial<PipelineConfig["codex"]>;
 };
 
-export const DEFAULTS: PipelineConfig = {
-  claude: {
-    allowedTools: "Write,Read,Edit,Bash",
-    outputFormat: "json",
-    maxTurns: 10,
-    sessionPersistence: false
-  },
-  codex: {
-    bypassApprovals: true
-  }
-};
+const loadedDefaults = getConfig().defaults;
+
+export const DEFAULTS: PipelineConfig = loadedDefaults;
 
 export function mergeConfig(
   overrides: PipelineConfigOverrides = {}

@@ -1,0 +1,19 @@
+template: |
+  Erstelle einen detaillierten Entwicklungsplan fuer folgende Aufgabe:
+
+  <aufgabe>
+  {{task}}
+  </aufgabe>
+
+  Schreibe den Plan als Markdown-Datei nach: {{planPath}}
+
+  Der Plan soll enthalten:
+  {{#sections}}
+  - {{.}}
+  {{/sections}}
+defaultSections:
+  - "Ziel und Kontext"
+  - "Betroffene Dateien (lesen, aendern, erstellen)"
+  - "Schritt-fuer-Schritt Implementierung"
+  - "Technische Details pro Schritt"
+  - "Abnahmekriterien"
