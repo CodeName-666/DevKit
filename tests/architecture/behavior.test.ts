@@ -30,6 +30,13 @@ function isClaudeInvocation(command: string, args: string[]): boolean {
   );
 }
 
+function isCodexInvocation(command: string, args: string[]): boolean {
+  return (
+    command === "codex" ||
+    (command === "cmd.exe" && args.some((arg) => arg.includes("codex exec")))
+  );
+}
+
 describe("Verhaltens-Tests", () => {
   beforeEach(() => {
     runSubprocessMock.mockReset();
@@ -43,7 +50,9 @@ describe("Verhaltens-Tests", () => {
       runSubprocessMock.mockImplementation(async (options) => {
         const stepName = isClaudeInvocation(options.command, options.args)
           ? "claude"
-          : options.command;
+          : isCodexInvocation(options.command, options.args)
+            ? "codex"
+            : options.command;
         callOrder.push(stepName);
 
         if (stepName === "claude") {
@@ -96,8 +105,8 @@ describe("Verhaltens-Tests", () => {
           writeFileSync(latestPlanPath(cwd), "# Plan\n");
         }
 
-        if (options.command === "codex") {
-          codexPrompt = options.args[1] ?? "";
+        if (isCodexInvocation(options.command, options.args)) {
+          codexPrompt = options.stdin ?? options.args[1] ?? "";
         }
 
         return { exitCode: 0, stdout: "", stderr: "" };

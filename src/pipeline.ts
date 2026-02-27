@@ -27,7 +27,7 @@ function buildClaudeCommandLine(): string {
   return `claude ${buildClaudeArgs().join(" ")}`;
 }
 
-function shouldUseWindowsClaudeCli(): boolean {
+function shouldUseWindowsCliBridge(): boolean {
   return process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME);
 }
 
@@ -35,7 +35,7 @@ async function runClaudePlanningStep(
   planPrompt: string,
   cwd: string
 ): Promise<SubprocessResult> {
-  if (shouldUseWindowsClaudeCli()) {
+  if (shouldUseWindowsCliBridge()) {
     return runSubprocess({
       command: "cmd.exe",
       args: ["/d", "/s", "/c", buildClaudeCommandLine()],
@@ -52,12 +52,37 @@ async function runClaudePlanningStep(
   });
 }
 
-function buildCodexArgs(implPrompt: string): string[] {
+function buildCodexArgs(): string[] {
   return [
     "exec",
-    implPrompt,
+    "-",
     "--dangerously-bypass-approvals-and-sandbox"
   ];
+}
+
+function buildCodexCommandLine(): string {
+  return `codex ${buildCodexArgs().join(" ")}`;
+}
+
+async function runCodexImplementationStep(
+  implPrompt: string,
+  cwd: string
+): Promise<SubprocessResult> {
+  if (shouldUseWindowsCliBridge()) {
+    return runSubprocess({
+      command: "cmd.exe",
+      args: ["/d", "/s", "/c", buildCodexCommandLine()],
+      cwd,
+      stdin: implPrompt
+    });
+  }
+
+  return runSubprocess({
+    command: "codex",
+    args: buildCodexArgs(),
+    cwd,
+    stdin: implPrompt
+  });
 }
 
 function formatStepError(stepName: string, result: SubprocessResult): string {
@@ -94,11 +119,7 @@ export async function runPipeline(
     }
 
     const implPrompt = buildImplPrompt({ planPath: runDir.planPath });
-    const codexResult = await runSubprocess({
-      command: "codex",
-      args: buildCodexArgs(implPrompt),
-      cwd
-    });
+    const codexResult = await runCodexImplementationStep(implPrompt, cwd);
 
     if (codexResult.exitCode !== 0) {
       return {
