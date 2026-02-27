@@ -123,7 +123,14 @@ export async function runCli(args: string[]): Promise<CliResult> {
     }
 
     const config = mergeConfig(parsed.overrides);
-    const pipelineResult = await runPipeline(task, process.cwd(), config);
+    const pipelineResult = await runPipeline(
+      task,
+      process.cwd(),
+      config,
+      (message) => {
+        process.stderr.write(`${message}\n`);
+      }
+    );
     if (!pipelineResult.success) {
       return {
         code: 1,

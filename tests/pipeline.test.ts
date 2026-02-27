@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { type PipelineConfig } from "../src/defaults.js";
+import { DEFAULTS, type PipelineConfig } from "../src/defaults.js";
 import { runPipeline } from "../src/pipeline.js";
 import { runSubprocess } from "../src/subprocess.js";
 
@@ -223,6 +223,69 @@ describe("runPipeline", () => {
         )
       ) as PipelineConfig;
       expect(persistedConfig).toEqual(config);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline ruft onStatus mit Fortschrittsmeldungen auf", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+    const messages: string[] = [];
+
+    try {
+      runSubprocessMock
+        .mockImplementationOnce(async () => {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+          return { exitCode: 0, stdout: "", stderr: "" };
+        })
+        .mockResolvedValueOnce({
+          exitCode: 0,
+          stdout: "",
+          stderr: ""
+        });
+
+      const result = await runPipeline("Implementiere Feature", cwd, DEFAULTS, (msg) => {
+        messages.push(msg);
+      });
+
+      expect(result.success).toBe(true);
+      expect(messages.length).toBeGreaterThanOrEqual(6);
+      expect(messages[0]).toContain("Run gestartet");
+      expect(messages[1]).toContain("Schritt 1/2");
+      expect(messages.some((msg) => msg.includes("Claude Code abgeschlossen"))).toBe(
+        true
+      );
+      expect(messages.some((msg) => msg.includes("Schritt 2/2"))).toBe(true);
+      expect(messages.some((msg) => msg.includes("Codex CLI abgeschlossen"))).toBe(
+        true
+      );
+      expect(messages.at(-1)).toContain("Run erfolgreich");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline meldet Fehler via onStatus", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+    const messages: string[] = [];
+
+    try {
+      runSubprocessMock.mockResolvedValue({
+        exitCode: 1,
+        stdout: "",
+        stderr: "model rate limit exceeded\nweitere details"
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd, DEFAULTS, (msg) => {
+        messages.push(msg);
+      });
+
+      expect(result.success).toBe(false);
+      expect(messages.some((msg) => msg.includes("fehlgeschlagen"))).toBe(true);
+      expect(messages.some((msg) => msg.includes("exit 1"))).toBe(true);
+      expect(messages.some((msg) => msg.includes("model rate limit exceeded"))).toBe(
+        true
+      );
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

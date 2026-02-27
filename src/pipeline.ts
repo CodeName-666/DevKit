@@ -106,6 +106,25 @@ function formatStepError(stepName: string, result: SubprocessResult): string {
   return `${stepName} fehlgeschlagen (exit ${result.exitCode}): ${details}`;
 }
 
+function formatDuration(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return `${seconds}s`;
+}
+
+function firstStatusLine(result: SubprocessResult): string {
+  const content = result.stderr.trim() || result.stdout.trim();
+  if (content === "") {
+    return "kein output";
+  }
+
+  const firstLine = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== "");
+
+  return (firstLine ?? "kein output").slice(0, 240);
+}
+
 function summarizeClaudeOutput(stdout: string): string {
   const lines = stdout
     .split(/\r?\n/)
@@ -158,18 +177,26 @@ function summarizeClaudeOutput(stdout: string): string {
 export async function runPipeline(
   task: string,
   cwd: string,
-  config: PipelineConfig = DEFAULTS
+  config: PipelineConfig = DEFAULTS,
+  onStatus?: (msg: string) => void
 ): Promise<PipelineResult> {
   const runDir = createRunDir(cwd);
+  onStatus?.(`[devkit] Run gestartet (ID: ${runDir.id})`);
 
   try {
     writeFileSync(runDir.configPath, JSON.stringify(config, null, 2), "utf8");
     const planPrompt = buildPlanPrompt({ task, planPath: runDir.planPath });
+    onStatus?.("[devkit] Schritt 1/2: Claude Code (Planung) ...");
+    const claudeStart = Date.now();
     const claudeResult = await runClaudePlanningStep(planPrompt, cwd, config);
+    const claudeDuration = formatDuration(Date.now() - claudeStart);
     writeFileSync(runDir.claudeStdoutPath, claudeResult.stdout, "utf8");
     writeFileSync(runDir.claudeStderrPath, claudeResult.stderr, "utf8");
 
     if (claudeResult.exitCode !== 0) {
+      onStatus?.(
+        `[devkit] Claude Code fehlgeschlagen (${claudeDuration}, exit ${claudeResult.exitCode}): ${firstStatusLine(claudeResult)}`
+      );
       return {
         success: false,
         runId: runDir.id,
@@ -179,6 +206,9 @@ export async function runPipeline(
     }
 
     if (!existsSync(runDir.planPath)) {
+      onStatus?.(
+        `[devkit] Claude Code hat keine plan.md erzeugt (${claudeDuration})`
+      );
       const summary = summarizeClaudeOutput(claudeResult.stdout);
       const details =
         summary === ""
@@ -195,10 +225,17 @@ export async function runPipeline(
       };
     }
 
+    onStatus?.(`[devkit] Claude Code abgeschlossen (${claudeDuration})`);
     const implPrompt = buildImplPrompt({ planPath: runDir.planPath });
+    onStatus?.("[devkit] Schritt 2/2: Codex CLI (Implementierung) ...");
+    const codexStart = Date.now();
     const codexResult = await runCodexImplementationStep(implPrompt, cwd, config);
+    const codexDuration = formatDuration(Date.now() - codexStart);
 
     if (codexResult.exitCode !== 0) {
+      onStatus?.(
+        `[devkit] Codex CLI fehlgeschlagen (${codexDuration}, exit ${codexResult.exitCode}): ${firstStatusLine(codexResult)}`
+      );
       return {
         success: false,
         runId: runDir.id,
@@ -207,6 +244,8 @@ export async function runPipeline(
       };
     }
 
+    onStatus?.(`[devkit] Codex CLI abgeschlossen (${codexDuration})`);
+    onStatus?.(`[devkit] Run erfolgreich. Plan: ${runDir.planPath}`);
     return {
       success: true,
       runId: runDir.id,
@@ -214,6 +253,7 @@ export async function runPipeline(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unbekannter Fehler";
+    onStatus?.(`[devkit] Pipeline abgebrochen: ${message}`);
 
     return {
       success: false,

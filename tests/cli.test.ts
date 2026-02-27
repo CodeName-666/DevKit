@@ -63,7 +63,8 @@ describe("runCli", () => {
         codex: {
           bypassApprovals: true
         }
-      }
+      },
+      expect.any(Function)
     );
   });
 
@@ -97,7 +98,8 @@ describe("runCli", () => {
         codex: {
           bypassApprovals: true
         }
-      }
+      },
+      expect.any(Function)
     );
   });
 
