@@ -262,7 +262,6 @@ runSubprocess({
     "-p", planPrompt,
     "--allowedTools", "Write,Read,Edit,Bash",
     "--output-format", "json",
-    "--max-turns", "10",
     "--no-session-persistence"
   ],
   cwd

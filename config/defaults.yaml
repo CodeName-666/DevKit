@@ -1,7 +1,17 @@
-claude:
-  allowedTools: "Write,Read,Edit,Bash"
-  outputFormat: "json"
-  maxTurns: 10
-  sessionPersistence: false
-codex:
-  bypassApprovals: true
+roles:
+  planner:
+    type: claude
+    allowedTools: "Write,Read,Edit,Bash"
+    outputFormat: "json"
+    sessionPersistence: false
+  implementer:
+    type: codex
+    bypassApprovals: true
+
+agentPresets:
+  claude:
+    allowedTools: "Write,Read,Edit,Bash"
+    outputFormat: "json"
+    sessionPersistence: false
+  codex:
+    bypassApprovals: true

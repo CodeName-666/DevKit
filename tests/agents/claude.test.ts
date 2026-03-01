@@ -1,0 +1,98 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { ClaudeAgent } from "../../src/agents/claude.js";
+import { runSubprocess } from "../../src/subprocess.js";
+
+vi.mock("../../src/subprocess.js", () => ({
+  runSubprocess: vi.fn()
+}));
+
+const runSubprocessMock = vi.mocked(runSubprocess);
+
+describe("ClaudeAgent", () => {
+  beforeEach(() => {
+    runSubprocessMock.mockReset();
+    runSubprocessMock.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+  });
+
+  test("getCommandString enthaelt erwartete Flags", () => {
+    const agent = new ClaudeAgent({
+      type: "claude",
+      allowedTools: "Write,Read",
+      outputFormat: "json",
+      sessionPersistence: false
+    });
+
+    expect(agent.getCommandString()).toBe(
+      "claude -p --allowedTools Write,Read --output-format json --no-session-persistence"
+    );
+  });
+
+  test("getCommandString ohne no-session bei sessionPersistence=true", () => {
+    const agent = new ClaudeAgent({
+      type: "claude",
+      allowedTools: "Write",
+      outputFormat: "json",
+      sessionPersistence: true
+    });
+
+    expect(agent.getCommandString()).toBe(
+      "claude -p --allowedTools Write --output-format json"
+    );
+  });
+
+  test("run mit native runtime ruft claude direkt auf", async () => {
+    const agent = new ClaudeAgent({
+      type: "claude",
+      allowedTools: "Write",
+      outputFormat: "json",
+      sessionPersistence: false
+    });
+
+    await agent.run({
+      cwd: "/tmp/project",
+      input: "test-input",
+      runtime: "native"
+    });
+
+    expect(runSubprocessMock).toHaveBeenCalledWith({
+      command: "claude",
+      args: [
+        "-p",
+        "--allowedTools",
+        "Write",
+        "--output-format",
+        "json",
+        "--no-session-persistence"
+      ],
+      cwd: "/tmp/project",
+      stdin: "test-input"
+    });
+  });
+
+  test("run mit windows-cmd runtime ruft cmd.exe auf", async () => {
+    const agent = new ClaudeAgent({
+      type: "claude",
+      allowedTools: "Write",
+      outputFormat: "json",
+      sessionPersistence: false
+    });
+
+    await agent.run({
+      cwd: "/tmp/project",
+      input: "test-input",
+      runtime: "windows-cmd"
+    });
+
+    expect(runSubprocessMock).toHaveBeenCalledWith({
+      command: "cmd.exe",
+      args: [
+        "/d",
+        "/s",
+        "/c",
+        "claude -p --allowedTools Write --output-format json --no-session-persistence"
+      ],
+      cwd: "/tmp/project",
+      stdin: "test-input"
+    });
+  });
+});

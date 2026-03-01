@@ -5,7 +5,7 @@ runDirectory:
 files:
   plan: "plan.md"
   config: "config.json"
-  claudeStdout: "claude.stdout"
-  claudeStderr: "claude.stderr"
-  codexStdout: "codex.stdout"
-  codexStderr: "codex.stderr"
+  plannerStdout: "planner.stdout"
+  plannerStderr: "planner.stderr"
+  implementerStdout: "implementer.stdout"
+  implementerStderr: "implementer.stderr"

@@ -1,8 +1,8 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createAgent } from "./agents/index.js";
 import { getConfig, renderConfigTemplate } from "./config/runtime.js";
-import { DEFAULTS, type PipelineConfig } from "./defaults.js";
-import { buildImplPrompt, buildPlanPrompt } from "./prompt.js";
+import type { PipelineConfig } from "./config/types.js";
 import { createRunDir } from "./runDir.js";
 import { runSubprocess, type SubprocessResult } from "./subprocess.js";
 
@@ -13,21 +13,7 @@ export type PipelineResult = {
   error?: string;
 };
 
-function buildClaudeArgs(config: PipelineConfig): string[] {
-  const args = ["-p", "--allowedTools", config.claude.allowedTools, "--output-format", config.claude.outputFormat, "--max-turns", String(config.claude.maxTurns)];
-
-  if (!config.claude.sessionPersistence) {
-    args.push("--no-session-persistence");
-  }
-
-  return args;
-}
-
-function buildClaudeCommandLine(config: PipelineConfig): string {
-  return `claude ${buildClaudeArgs(config).join(" ")}`;
-}
-
-type CliRuntime = "native" | "windows-cmd";
+export type CliRuntime = "native" | "windows-cmd";
 
 function resolveCliRuntime(): CliRuntime {
   return (
@@ -62,70 +48,10 @@ function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
   return `${drive}:\\${rest}`;
 }
 
-async function runClaudePlanningStep(
-  planPrompt: string,
-  cwd: string,
-  config: PipelineConfig,
-  runtime: CliRuntime
-): Promise<SubprocessResult> {
-  if (runtime === "windows-cmd") {
-    return runSubprocess({
-      command: "cmd.exe",
-      args: ["/d", "/s", "/c", buildClaudeCommandLine(config)],
-      cwd,
-      stdin: planPrompt
-    });
-  }
-
-  return runSubprocess({
-    command: "claude",
-    args: buildClaudeArgs(config),
-    cwd,
-    stdin: planPrompt
-  });
-}
-
-function buildCodexArgs(config: PipelineConfig): string[] {
-  const args = ["exec", "-"];
-
-  if (config.codex.bypassApprovals) {
-    args.push("--dangerously-bypass-approvals-and-sandbox");
-  }
-
-  return args;
-}
-
-function buildCodexCommandLine(config: PipelineConfig): string {
-  return `codex ${buildCodexArgs(config).join(" ")}`;
-}
-
-async function runCodexImplementationStep(
-  implPrompt: string,
-  cwd: string,
-  config: PipelineConfig,
-  runtime: CliRuntime
-): Promise<SubprocessResult> {
-  if (runtime === "windows-cmd") {
-    return runSubprocess({
-      command: "cmd.exe",
-      args: ["/d", "/s", "/c", buildCodexCommandLine(config)],
-      cwd,
-      stdin: implPrompt
-    });
-  }
-
-  return runSubprocess({
-    command: "codex",
-    args: buildCodexArgs(config),
-    cwd,
-    stdin: implPrompt
-  });
-}
-
-function formatStepError(stepName: string, result: SubprocessResult): string {
+function formatStepError(agent: string, result: SubprocessResult): string {
   const errors = getConfig().messages.pipeline.errors;
   const details = result.stderr.trim() || result.stdout.trim() || errors.noOutput;
-  return renderConfigTemplate(errors.stepFailed, { stepName, exitCode: result.exitCode, details });
+  return renderConfigTemplate(errors.stepFailed, { agent, exitCode: result.exitCode, details });
 }
 
 function formatDuration(ms: number): string {
@@ -146,6 +72,39 @@ function firstStatusLine(result: SubprocessResult): string {
     .find((line) => line !== "");
 
   return (firstLine ?? noOutput).slice(0, 240);
+}
+
+function buildPlanPrompt(task: string, planPath: string): string {
+  const planConfig = getConfig().prompts.plan;
+  return renderConfigTemplate(planConfig.template, {
+    task,
+    planPath,
+    sections: planConfig.defaultSections ?? []
+  });
+}
+
+function buildImplPrompt(planPath: string): string {
+  return renderConfigTemplate(getConfig().prompts.impl.template, { planPath });
+}
+
+function emitLiveAgentOutput(
+  agent: string,
+  stream: "stdout" | "stderr",
+  chunk: string,
+  onStatus?: (msg: string) => void
+): void {
+  if (!onStatus) {
+    return;
+  }
+
+  const lines = chunk
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+
+  lines.forEach((line) => {
+    onStatus(`[${agent} ${stream}] ${line}`);
+  });
 }
 
 async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
@@ -169,82 +128,93 @@ async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
 export async function runPipeline(
   task: string,
   cwd: string,
-  config: PipelineConfig = DEFAULTS,
+  config?: PipelineConfig,
   onStatus?: (msg: string) => void
 ): Promise<PipelineResult> {
   const pipelineMessages = getConfig().messages.pipeline;
   const statusMessages = pipelineMessages.status;
   const errorMessages = pipelineMessages.errors;
+  const resolvedConfig = config ?? { roles: getConfig().defaults.roles };
   const runDir = createRunDir(cwd);
   onStatus?.(renderConfigTemplate(statusMessages.runStarted, { runId: runDir.id }));
 
   try {
-    writeFileSync(runDir.configPath, JSON.stringify(config, null, 2), "utf8");
-    const claudeRuntime = resolveCliRuntime();
-    const claudePlanPath = adaptPathForRuntime(runDir.planPath, claudeRuntime);
-    const planPrompt = buildPlanPrompt({ task, planPath: claudePlanPath });
-    onStatus?.(statusMessages.step1);
-    const claudeStart = Date.now();
-    const claudeResult = await runClaudePlanningStep(
-      planPrompt,
+    writeFileSync(runDir.configPath, JSON.stringify(resolvedConfig, null, 2), "utf8");
+    const planner = createAgent(resolvedConfig.roles.planner);
+    const implementer = createAgent(resolvedConfig.roles.implementer);
+    const plannerRuntime = resolveCliRuntime();
+    const plannerPlanPath = adaptPathForRuntime(runDir.planPath, plannerRuntime);
+    const planPrompt = buildPlanPrompt(task, plannerPlanPath);
+    onStatus?.(renderConfigTemplate(statusMessages.step1, { agent: planner.type }));
+    const plannerStart = Date.now();
+    const plannerResult = await planner.run({
       cwd,
-      config,
-      claudeRuntime
-    );
-    const claudeDuration = formatDuration(Date.now() - claudeStart);
-    writeFileSync(runDir.claudeStdoutPath, claudeResult.stdout, "utf8");
-    writeFileSync(runDir.claudeStderrPath, claudeResult.stderr, "utf8");
+      input: planPrompt,
+      runtime: plannerRuntime
+    });
+    const plannerDuration = formatDuration(Date.now() - plannerStart);
+    writeFileSync(runDir.plannerStdoutPath, plannerResult.stdout, "utf8");
+    writeFileSync(runDir.plannerStderrPath, plannerResult.stderr, "utf8");
 
-    if (claudeResult.exitCode !== 0) {
-      onStatus?.(renderConfigTemplate(errorMessages.claudeFailedStatus, { duration: claudeDuration, exitCode: claudeResult.exitCode, details: firstStatusLine(claudeResult) }));
+    if (plannerResult.exitCode !== 0) {
+      onStatus?.(renderConfigTemplate(errorMessages.plannerFailedStatus, { agent: planner.type, duration: plannerDuration, exitCode: plannerResult.exitCode, details: firstStatusLine(plannerResult) }));
       return {
         success: false,
         runId: runDir.id,
         planPath: runDir.planPath,
-        error: formatStepError("Claude Code", claudeResult)
+        error: formatStepError(planner.type, plannerResult)
       };
     }
 
     if (!existsSync(runDir.planPath)) {
-      onStatus?.(renderConfigTemplate(errorMessages.noPlanCreatedStatus, { duration: claudeDuration }));
+      onStatus?.(renderConfigTemplate(errorMessages.noPlanCreatedStatus, { agent: planner.type, duration: plannerDuration }));
       const summary = firstStatusLine({
         exitCode: 0,
-        stdout: claudeResult.stdout,
+        stdout: plannerResult.stdout,
         stderr: ""
       });
-      const details = summary === "" ? "" : ` Claude-Ausgabe: ${summary}`;
+      const details = summary === "" ? "" : ` ${planner.type}-Ausgabe: ${summary}`;
       return {
         success: false,
         runId: runDir.id,
         planPath: runDir.planPath,
-        error: renderConfigTemplate(errorMessages.noPlanCreated, { planPath: runDir.planPath, claudeStdoutPath: runDir.claudeStdoutPath, claudeStderrPath: runDir.claudeStderrPath, details })
+        error: renderConfigTemplate(errorMessages.noPlanCreated, { agent: planner.type, planPath: runDir.planPath, plannerStdoutPath: runDir.plannerStdoutPath, plannerStderrPath: runDir.plannerStderrPath, details })
       };
     }
 
-    onStatus?.(renderConfigTemplate(statusMessages.claudeComplete, { duration: claudeDuration }));
-    const codexRuntime = resolveCliRuntime();
-    const codexPlanPath = adaptPathForRuntime(runDir.planPath, codexRuntime);
-    const implPrompt = buildImplPrompt({ planPath: codexPlanPath });
-    onStatus?.(statusMessages.step2);
+    onStatus?.(renderConfigTemplate(statusMessages.plannerComplete, { agent: planner.type, duration: plannerDuration }));
+    const implementerRuntime = resolveCliRuntime();
+    const implementerPlanPath = adaptPathForRuntime(runDir.planPath, implementerRuntime);
+    const implPrompt = buildImplPrompt(implementerPlanPath);
+    onStatus?.(renderConfigTemplate(statusMessages.step2, { agent: implementer.type }));
     const gitStatusBefore = await readGitStatusSnapshot(cwd);
-    const codexStart = Date.now();
-    const codexResult = await runCodexImplementationStep(
-      implPrompt,
+    const implementerStart = Date.now();
+    const implementerResult = await implementer.run({
       cwd,
-      config,
-      codexRuntime
-    );
-    const codexDuration = formatDuration(Date.now() - codexStart);
-    writeFileSync(runDir.codexStdoutPath, codexResult.stdout, "utf8");
-    writeFileSync(runDir.codexStderrPath, codexResult.stderr, "utf8");
+      input: implPrompt,
+      runtime: implementerRuntime,
+      onStdoutChunk: (chunk) => {
+        if (implementer.type === "codex") {
+          emitLiveAgentOutput("codex", "stdout", chunk, onStatus);
+        }
+      },
+      onStderrChunk: (chunk) => {
+        if (implementer.type === "codex") {
+          emitLiveAgentOutput("codex", "stderr", chunk, onStatus);
+        }
+      }
+    });
+    const implementerDuration = formatDuration(Date.now() - implementerStart);
+    writeFileSync(runDir.implementerStdoutPath, implementerResult.stdout, "utf8");
+    writeFileSync(runDir.implementerStderrPath, implementerResult.stderr, "utf8");
 
-    if (codexResult.exitCode !== 0) {
-      onStatus?.(renderConfigTemplate(errorMessages.codexFailedStatus, { duration: codexDuration, exitCode: codexResult.exitCode, details: firstStatusLine(codexResult) }));
+    if (implementerResult.exitCode !== 0) {
+      onStatus?.(renderConfigTemplate(errorMessages.implementerFailedStatus, { agent: implementer.type, duration: implementerDuration, exitCode: implementerResult.exitCode, details: firstStatusLine(implementerResult) }));
       return {
         success: false,
         runId: runDir.id,
         planPath: runDir.planPath,
-        error: renderConfigTemplate(errorMessages.codexFailed, { exitCode: codexResult.exitCode, details: firstStatusLine(codexResult), codexStdoutPath: runDir.codexStdoutPath, codexStderrPath: runDir.codexStderrPath })
+        error: renderConfigTemplate(errorMessages.implementerFailed, { agent: implementer.type, exitCode: implementerResult.exitCode, details: firstStatusLine(implementerResult), implementerStdoutPath: runDir.implementerStdoutPath, implementerStderrPath: runDir.implementerStderrPath })
       };
     }
 
@@ -254,16 +224,16 @@ export async function runPipeline(
       gitStatusAfter !== null &&
       gitStatusBefore === gitStatusAfter
     ) {
-      onStatus?.(renderConfigTemplate(statusMessages.codexNoChanges, { duration: codexDuration }));
+      onStatus?.(renderConfigTemplate(statusMessages.implementerNoChanges, { agent: implementer.type, duration: implementerDuration }));
       return {
         success: false,
         runId: runDir.id,
         planPath: runDir.planPath,
-        error: renderConfigTemplate(errorMessages.codexNoChanges, { codexStdoutPath: runDir.codexStdoutPath, codexStderrPath: runDir.codexStderrPath })
+        error: renderConfigTemplate(errorMessages.implementerNoChanges, { agent: implementer.type, implementerStdoutPath: runDir.implementerStdoutPath, implementerStderrPath: runDir.implementerStderrPath })
       };
     }
 
-    onStatus?.(renderConfigTemplate(statusMessages.codexComplete, { duration: codexDuration }));
+    onStatus?.(renderConfigTemplate(statusMessages.implementerComplete, { agent: implementer.type, duration: implementerDuration }));
     onStatus?.(renderConfigTemplate(statusMessages.runSuccess, { planPath: runDir.planPath }));
     return {
       success: true,

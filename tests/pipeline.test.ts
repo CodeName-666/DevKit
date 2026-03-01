@@ -10,7 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { DEFAULTS, type PipelineConfig } from "../src/defaults.js";
+import { DEFAULTS } from "../src/defaults.js";
+import type { PipelineConfig } from "../src/config/types.js";
 import { runPipeline } from "../src/pipeline.js";
 import { runSubprocess } from "../src/subprocess.js";
 
@@ -82,16 +83,16 @@ describe("runPipeline", () => {
         true
       );
       expect(
-        existsSync(join(cwd, ".agent", "run", result.runId, "claude.stdout"))
+        existsSync(join(cwd, ".agent", "run", result.runId, "planner.stdout"))
       ).toBe(true);
       expect(
-        existsSync(join(cwd, ".agent", "run", result.runId, "claude.stderr"))
+        existsSync(join(cwd, ".agent", "run", result.runId, "planner.stderr"))
       ).toBe(true);
       expect(
-        existsSync(join(cwd, ".agent", "run", result.runId, "codex.stdout"))
+        existsSync(join(cwd, ".agent", "run", result.runId, "implementer.stdout"))
       ).toBe(true);
       expect(
-        existsSync(join(cwd, ".agent", "run", result.runId, "codex.stderr"))
+        existsSync(join(cwd, ".agent", "run", result.runId, "implementer.stderr"))
       ).toBe(true);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -111,7 +112,8 @@ describe("runPipeline", () => {
       const result = await runPipeline("Implementiere Feature", cwd);
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("Claude Code");
+      expect(result.error).toContain("claude");
+      expect(result.error).toContain("fehlgeschlagen");
       expect(runSubprocessMock).toHaveBeenCalledTimes(1);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -141,10 +143,10 @@ describe("runPipeline", () => {
       expect(result.error).toContain("Max turns reached");
       expect(runSubprocessMock).toHaveBeenCalledTimes(1);
       expect(
-        readFileSync(join(cwd, ".agent", "run", runId, "claude.stdout"), "utf8")
+        readFileSync(join(cwd, ".agent", "run", runId, "planner.stdout"), "utf8")
       ).toContain("error_max_turns");
       expect(
-        readFileSync(join(cwd, ".agent", "run", runId, "claude.stderr"), "utf8")
+        readFileSync(join(cwd, ".agent", "run", runId, "planner.stderr"), "utf8")
       ).toBe("");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -169,7 +171,8 @@ describe("runPipeline", () => {
       const result = await runPipeline("Implementiere Feature", cwd);
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("Codex CLI");
+      expect(result.error).toContain("codex");
+      expect(result.error).toContain("fehlgeschlagen");
       expect(runSubprocessMock).toHaveBeenCalledTimes(2);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -205,13 +208,13 @@ describe("runPipeline", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("keine Dateiaenderungen");
-      expect(result.error).toContain("codex.stdout");
+      expect(result.error).toContain("implementer.stdout");
       expect(gitStatusCalls).toBe(2);
       expect(
-        readFileSync(join(cwd, ".agent", "run", runId, "codex.stdout"), "utf8")
+        readFileSync(join(cwd, ".agent", "run", runId, "implementer.stdout"), "utf8")
       ).toContain("no diff");
       expect(
-        readFileSync(join(cwd, ".agent", "run", runId, "codex.stderr"), "utf8")
+        readFileSync(join(cwd, ".agent", "run", runId, "implementer.stderr"), "utf8")
       ).toBe("");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -246,14 +249,17 @@ describe("runPipeline", () => {
   test("runPipeline nutzt uebergebene custom-config", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
     const config: PipelineConfig = {
-      claude: {
-        allowedTools: "Read,Write",
-        outputFormat: "json",
-        maxTurns: 3,
-        sessionPersistence: true
-      },
-      codex: {
-        bypassApprovals: false
+      roles: {
+        planner: {
+          type: "claude",
+          allowedTools: "Read,Write",
+          outputFormat: "json",
+          sessionPersistence: true
+        },
+        implementer: {
+          type: "codex",
+          bypassApprovals: false
+        }
       }
     };
 
@@ -275,7 +281,7 @@ describe("runPipeline", () => {
       const firstArgsText = (firstCall?.args ?? []).join(" ");
       const secondArgsText = (secondCall?.args ?? []).join(" ");
       expect(firstArgsText).toContain("Read,Write");
-      expect(firstArgsText).toContain("3");
+      expect(firstArgsText).not.toContain("--max-turns");
       expect(firstArgsText).not.toContain("--no-session-persistence");
       expect(secondArgsText).not.toContain("--dangerously-bypass-approvals-and-sandbox");
 
@@ -315,11 +321,9 @@ describe("runPipeline", () => {
       expect(messages.length).toBeGreaterThanOrEqual(6);
       expect(messages[0]).toContain("Run gestartet");
       expect(messages[1]).toContain("Schritt 1/2");
-      expect(messages.some((msg) => msg.includes("Claude Code abgeschlossen"))).toBe(
-        true
-      );
+      expect(messages.some((msg) => msg.includes("Planung abgeschlossen"))).toBe(true);
       expect(messages.some((msg) => msg.includes("Schritt 2/2"))).toBe(true);
-      expect(messages.some((msg) => msg.includes("Codex CLI abgeschlossen"))).toBe(
+      expect(messages.some((msg) => msg.includes("Implementierung abgeschlossen"))).toBe(
         true
       );
       expect(messages.at(-1)).toContain("Run erfolgreich");

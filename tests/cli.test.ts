@@ -54,14 +54,17 @@ describe("runCli", () => {
       "Implementiere Feature X",
       process.cwd(),
       {
-        claude: {
-          allowedTools: "Write,Read,Edit,Bash",
-          outputFormat: "json",
-          maxTurns: 10,
-          sessionPersistence: false
-        },
-        codex: {
-          bypassApprovals: true
+        roles: {
+          planner: {
+            type: "claude",
+            allowedTools: "Write,Read,Edit,Bash",
+            outputFormat: "json",
+            sessionPersistence: false
+          },
+          implementer: {
+            type: "codex",
+            bypassApprovals: true
+          }
         }
       },
       expect.any(Function)
@@ -79,8 +82,6 @@ describe("runCli", () => {
       "run",
       "Implementiere",
       "Feature",
-      "--max-turns",
-      "5",
       "--tools",
       "Read,Write"
     ]);
@@ -89,14 +90,17 @@ describe("runCli", () => {
       "Implementiere Feature",
       process.cwd(),
       {
-        claude: {
-          allowedTools: "Read,Write",
-          outputFormat: "json",
-          maxTurns: 5,
-          sessionPersistence: false
-        },
-        codex: {
-          bypassApprovals: true
+        roles: {
+          planner: {
+            type: "claude",
+            allowedTools: "Read,Write",
+            outputFormat: "json",
+            sessionPersistence: false
+          },
+          implementer: {
+            type: "codex",
+            bypassApprovals: true
+          }
         }
       },
       expect.any(Function)
@@ -152,6 +156,14 @@ describe("runCli", () => {
 
   test("run mit ungueltiger option gibt Fehler", async () => {
     const result = await runCli(["run", "Task", "--unknown"]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Unbekannte Option");
+    expect(runPipelineMock).not.toHaveBeenCalled();
+  });
+
+  test("run mit ungueltigem planner-agent gibt Fehler", async () => {
+    const result = await runCli(["run", "Task", "--planner", "gemini"]);
 
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("Unbekannte Option");

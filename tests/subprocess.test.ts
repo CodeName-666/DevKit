@@ -78,4 +78,24 @@ describe("runSubprocess", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe("stdin-test");
   });
+
+  test("liefert stdout/stderr-chunks ueber callbacks", async () => {
+    const stdoutChunks: string[] = [];
+    const stderrChunks: string[] = [];
+    const result = await runSubprocess({
+      command: NODE_BINARY,
+      args: ["-e", "process.stdout.write('out'); process.stderr.write('err');"],
+      cwd: process.cwd(),
+      onStdoutChunk: (chunk) => {
+        stdoutChunks.push(chunk);
+      },
+      onStderrChunk: (chunk) => {
+        stderrChunks.push(chunk);
+      }
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(stdoutChunks.join("")).toContain("out");
+    expect(stderrChunks.join("")).toContain("err");
+  });
 });

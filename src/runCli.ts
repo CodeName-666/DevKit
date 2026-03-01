@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { getConfig, renderConfigTemplate } from "./config/runtime.js";
-import { mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
+import { createAgentConfig, mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
 import { runPipeline } from "./pipeline.js";
 
 export type CliResult = {
@@ -25,13 +25,8 @@ function formatMessage(
   return renderConfigTemplate(template, values);
 }
 
-function parsePositiveInt(raw: string): number | null {
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed <= 0) {
-    return null;
-  }
-
-  return parsed;
+function isAgentType(value: string): value is "claude" | "codex" {
+  return value === "claude" || value === "codex";
 }
 
 function parseRunArgs(args: string[]): ParsedRunArgs {
@@ -45,33 +40,58 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
       continue;
     }
 
-    if (current === "--max-turns") {
-      const value = args[i + 1];
-      if (!value) {
-        return { task: "", overrides, error: errors.missingMaxTurns };
-      }
-
-      const maxTurns = parsePositiveInt(value);
-      if (maxTurns === null) {
-        return {
-          task: "",
-          overrides,
-          error: errors.invalidMaxTurns
-        };
-      }
-
-      overrides.claude = { ...(overrides.claude ?? {}), maxTurns };
-      i += 1;
-      continue;
-    }
-
     if (current === "--tools") {
       const value = args[i + 1];
       if (!value) {
         return { task: "", overrides, error: errors.missingTools };
       }
 
-      overrides.claude = { ...(overrides.claude ?? {}), allowedTools: value };
+      overrides.roles = {
+        ...(overrides.roles ?? {}),
+        planner: { ...(overrides.roles?.planner ?? {}), allowedTools: value }
+      };
+      i += 1;
+      continue;
+    }
+
+    if (current === "--planner") {
+      const value = args[i + 1];
+      if (!value) {
+        return { task: "", overrides, error: errors.missingPlanner };
+      }
+      if (!isAgentType(value)) {
+        return {
+          task: "",
+          overrides,
+          error: formatMessage(errors.unknownOption, { option: `${current} ${value}` })
+        };
+      }
+
+      overrides.roles = {
+        ...(overrides.roles ?? {}),
+        planner: createAgentConfig(value)
+      };
+      i += 1;
+      continue;
+    }
+
+    if (current === "--implementer") {
+      const value = args[i + 1];
+      if (!value) {
+        return { task: "", overrides, error: errors.missingImplementer };
+      }
+      if (!isAgentType(value)) {
+        return {
+          task: "",
+          overrides,
+          error: formatMessage(errors.unknownOption, { option: `${current} ${value}` })
+        };
+      }
+
+      overrides.roles = {
+        ...(overrides.roles ?? {}),
+        implementer: createAgentConfig(value)
+      };
       i += 1;
       continue;
     }
@@ -102,8 +122,9 @@ function usageText(): string {
     `  ${usage.commands.version}`,
     "",
     usage.options.header,
-    `  ${usage.options.maxTurns}`,
-    `  ${usage.options.tools}`
+    `  ${usage.options.tools}`,
+    `  ${usage.options.planner}`,
+    `  ${usage.options.implementer}`
   ].join("\n");
 }
 

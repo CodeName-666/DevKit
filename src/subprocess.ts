@@ -11,6 +11,8 @@ export type SubprocessOptions = {
   args: string[];
   cwd: string;
   stdin?: string;
+  onStdoutChunk?: (chunk: string) => void;
+  onStderrChunk?: (chunk: string) => void;
 };
 
 function ensureTrailingNewline(text: string): string {
@@ -48,10 +50,12 @@ export function runSubprocess(
 
     child.stdout?.on("data", (chunk: string) => {
       stdout += chunk;
+      options.onStdoutChunk?.(chunk);
     });
 
     child.stderr?.on("data", (chunk: string) => {
       stderr += chunk;
+      options.onStderrChunk?.(chunk);
     });
 
     if (options.stdin !== undefined) {

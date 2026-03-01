@@ -11,7 +11,13 @@ describe("config loader", () => {
   test("loadConfig laedt alle konfigurationsbereiche", () => {
     const config = loadConfig();
 
-    expect(config.defaults.claude.maxTurns).toBe(10);
+    expect(config.defaults.roles.planner).toMatchObject({
+      type: "claude",
+      allowedTools: "Write,Read,Edit,Bash"
+    });
+    expect(config.defaults.roles.implementer).toMatchObject({
+      type: "codex"
+    });
     expect(config.prompts.plan.template).toContain("{{task}}");
     expect(config.messages.cli.usage.header).toContain("Usage: devkit");
     expect(config.paths.files.plan).toBe("plan.md");

@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { CodexAgent } from "../../src/agents/codex.js";
+import { runSubprocess } from "../../src/subprocess.js";
+
+vi.mock("../../src/subprocess.js", () => ({
+  runSubprocess: vi.fn()
+}));
+
+const runSubprocessMock = vi.mocked(runSubprocess);
+
+describe("CodexAgent", () => {
+  beforeEach(() => {
+    runSubprocessMock.mockReset();
+    runSubprocessMock.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+  });
+
+  test("getCommandString enthaelt bypass-flag wenn aktiviert", () => {
+    const agent = new CodexAgent({
+      type: "codex",
+      bypassApprovals: true
+    });
+
+    expect(agent.getCommandString()).toBe(
+      "codex exec - --dangerously-bypass-approvals-and-sandbox"
+    );
+  });
+
+  test("getCommandString ohne bypass-flag wenn deaktiviert", () => {
+    const agent = new CodexAgent({
+      type: "codex",
+      bypassApprovals: false
+    });
+
+    expect(agent.getCommandString()).toBe("codex exec -");
+  });
+
+  test("run mit native runtime ruft codex direkt auf", async () => {
+    const agent = new CodexAgent({
+      type: "codex",
+      bypassApprovals: true
+    });
+
+    await agent.run({
+      cwd: "/tmp/project",
+      input: "test-input",
+      runtime: "native"
+    });
+
+    expect(runSubprocessMock).toHaveBeenCalledWith({
+      command: "codex",
+      args: ["exec", "-", "--dangerously-bypass-approvals-and-sandbox"],
+      cwd: "/tmp/project",
+      stdin: "test-input"
+    });
+  });
+
+  test("run mit windows-cmd runtime ruft cmd.exe auf", async () => {
+    const agent = new CodexAgent({
+      type: "codex",
+      bypassApprovals: false
+    });
+
+    await agent.run({
+      cwd: "/tmp/project",
+      input: "test-input",
+      runtime: "windows-cmd"
+    });
+
+    expect(runSubprocessMock).toHaveBeenCalledWith({
+      command: "cmd.exe",
+      args: ["/d", "/s", "/c", "codex exec -"],
+      cwd: "/tmp/project",
+      stdin: "test-input"
+    });
+  });
+});

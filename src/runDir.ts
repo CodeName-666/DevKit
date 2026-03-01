@@ -7,10 +7,10 @@ export type RunDir = {
   basePath: string;
   planPath: string;
   configPath: string;
-  claudeStdoutPath: string;
-  claudeStderrPath: string;
-  codexStdoutPath: string;
-  codexStderrPath: string;
+  plannerStdoutPath: string;
+  plannerStderrPath: string;
+  implementerStdoutPath: string;
+  implementerStderrPath: string;
 };
 
 function pad(value: number): string {
@@ -43,10 +43,10 @@ export function createRunDir(cwd: string): RunDir {
   const basePath = resolve(cwd, paths.runDirectory.base, paths.runDirectory.subdir, id);
   const planPath = join(basePath, paths.files.plan);
   const configPath = join(basePath, paths.files.config);
-  const claudeStdoutPath = join(basePath, paths.files.claudeStdout);
-  const claudeStderrPath = join(basePath, paths.files.claudeStderr);
-  const codexStdoutPath = join(basePath, paths.files.codexStdout);
-  const codexStderrPath = join(basePath, paths.files.codexStderr);
+  const plannerStdoutPath = join(basePath, paths.files.plannerStdout);
+  const plannerStderrPath = join(basePath, paths.files.plannerStderr);
+  const implementerStdoutPath = join(basePath, paths.files.implementerStdout);
+  const implementerStderrPath = join(basePath, paths.files.implementerStderr);
 
   mkdirSync(basePath, { recursive: true });
 
@@ -55,9 +55,9 @@ export function createRunDir(cwd: string): RunDir {
     basePath,
     planPath,
     configPath,
-    claudeStdoutPath,
-    claudeStderrPath,
-    codexStdoutPath,
-    codexStderrPath
+    plannerStdoutPath,
+    plannerStderrPath,
+    implementerStdoutPath,
+    implementerStderrPath
   };
 }

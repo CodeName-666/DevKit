@@ -1,18 +1,31 @@
+import type { AnyAgentConfig, ClaudeAgentConfig, CodexAgentConfig } from "../agents/types.js";
+
 export type PromptTemplateConfig = {
   template: string;
   defaultSections?: string[];
 };
 
+export type AgentRole = "planner" | "implementer";
+
+export type RoleConfig = {
+  planner: AnyAgentConfig;
+  implementer: AnyAgentConfig;
+};
+
+export type AgentPresetsConfig = {
+  claude: Omit<ClaudeAgentConfig, "type">;
+  codex: Omit<CodexAgentConfig, "type">;
+};
+
 export type DefaultsConfig = {
-  claude: {
-    allowedTools: string;
-    outputFormat: string;
-    maxTurns: number;
-    sessionPersistence: boolean;
-  };
-  codex: {
-    bypassApprovals: boolean;
-  };
+  roles: RoleConfig;
+  agentPresets: AgentPresetsConfig;
+};
+
+export type PipelineConfig = {
+  roles: RoleConfig;
+  claude?: ClaudeAgentConfig;
+  codex?: CodexAgentConfig;
 };
 
 export type CliMessagesConfig = {
@@ -25,15 +38,16 @@ export type CliMessagesConfig = {
     };
     options: {
       header: string;
-      maxTurns: string;
       tools: string;
+      planner: string;
+      implementer: string;
     };
   };
   errors: {
     missingTask: string;
-    missingMaxTurns: string;
-    invalidMaxTurns: string;
     missingTools: string;
+    missingPlanner: string;
+    missingImplementer: string;
     unknownOption: string;
     unknownCommand: string;
     pipelineFailed: string;
@@ -50,20 +64,20 @@ export type PipelineMessagesConfig = {
     runStarted: string;
     step1: string;
     step2: string;
-    claudeComplete: string;
-    codexComplete: string;
-    codexNoChanges: string;
+    plannerComplete: string;
+    implementerComplete: string;
+    implementerNoChanges: string;
     runSuccess: string;
   };
   errors: {
-    claudeFailedStatus: string;
-    codexFailedStatus: string;
+    plannerFailedStatus: string;
+    implementerFailedStatus: string;
     noPlanCreatedStatus: string;
     pipelineAbortedStatus: string;
     stepFailed: string;
     noPlanCreated: string;
-    codexFailed: string;
-    codexNoChanges: string;
+    implementerFailed: string;
+    implementerNoChanges: string;
     pipelineAborted: string;
     noOutput: string;
   };
@@ -83,10 +97,10 @@ export type PathsConfig = {
   files: {
     plan: string;
     config: string;
-    claudeStdout: string;
-    claudeStderr: string;
-    codexStdout: string;
-    codexStderr: string;
+    plannerStdout: string;
+    plannerStderr: string;
+    implementerStdout: string;
+    implementerStderr: string;
   };
 };
 
