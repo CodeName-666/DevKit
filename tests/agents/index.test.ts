@@ -1,3 +1,12 @@
+/**
+ * @fileoverview Unit tests for agent construction helpers.
+ *
+ * Tests cover:
+ * - Agent instantiation based on config discriminators
+ * - Type guard behavior for agent configs
+ *
+ * @see {@link ../../src/agents/index.js} for implementation
+ */
 import { describe, expect, test } from "vitest";
 import {
   ClaudeAgent,

@@ -1,5 +1,23 @@
+/**
+ * @fileoverview Lightweight string templating for config-driven prompts.
+ *
+ * Supported syntax:
+ * - `{{name}}` or `{{obj.prop}}` for property lookup
+ * - `{{#items}}...{{/items}}` for array sections
+ * - `{{.}}` for the current array item
+ *
+ * @module config/template
+ * @packageDocumentation
+ */
+
+/**
+ * Template variables keyed by name, used for prompt rendering.
+ */
 type TemplateVars = Record<string, unknown>;
 
+/**
+ * Reads a dotted path from an unknown source object.
+ */
 function readPath(source: unknown, path: string): unknown {
   if (path === ".") {
     if (source && typeof source === "object" && "." in source) {
@@ -23,6 +41,9 @@ function readPath(source: unknown, path: string): unknown {
   return current;
 }
 
+/**
+ * Converts primitive values into template-safe strings.
+ */
 function stringifyValue(value: unknown): string {
   if (typeof value === "string") {
     return value;
@@ -35,6 +56,13 @@ function stringifyValue(value: unknown): string {
   return "";
 }
 
+/**
+ * Renders a template string using the provided variables.
+ *
+ * @param template - Template string containing placeholders.
+ * @param vars - Context object available to template tokens.
+ * @returns The rendered template.
+ */
 export function renderTemplate(template: string, vars: TemplateVars): string {
   const sectionsRendered = template.replace(
     /\{\{#([A-Za-z0-9_.]+)\}\}([\s\S]*?)\{\{\/\1\}\}/g,

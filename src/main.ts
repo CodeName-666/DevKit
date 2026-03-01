@@ -1,6 +1,21 @@
 #!/usr/bin/env node
+/**
+ * @fileoverview DevKit CLI entry point.
+ *
+ * The shebang enables direct execution in Node.js, while the module keeps
+ * CLI wiring minimal and delegates behavior to the runtime implementation.
+ *
+ * @module main
+ * @packageDocumentation
+ */
 import { runCli } from "./runCli.js";
 
+/**
+ * Runs the CLI with argv slicing and maps the result to process IO.
+ *
+ * @remarks
+ * Keeping this function thin makes CLI behavior easy to test and reuse.
+ */
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const result = await runCli(args);

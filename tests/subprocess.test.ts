@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Unit tests for subprocess execution.
+ *
+ * Tests cover:
+ * - Exit code and stdout/stderr capture
+ * - Working directory handling
+ * - stdin passthrough and streaming callbacks
+ *
+ * @see {@link ../src/subprocess.js} for implementation
+ */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

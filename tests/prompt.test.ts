@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Unit tests for prompt builders.
+ *
+ * Tests cover:
+ * - Prompt content for tasks and plan paths
+ * - Non-empty prompt output
+ * - Custom section injection for plan prompts
+ *
+ * @see {@link ../src/prompt.js} for implementation
+ */
 import { describe, expect, test } from "vitest";
 import { buildImplPrompt, buildPlanPrompt } from "../src/prompt.js";
 

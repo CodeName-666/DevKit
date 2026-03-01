@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Unit tests for the template renderer.
+ *
+ * Tests cover:
+ * - Simple and nested placeholder substitution
+ * - Array section rendering
+ * - Preserving unknown placeholders
+ *
+ * @see {@link ../src/config/template.js} for implementation
+ */
 import { describe, expect, test } from "vitest";
 import { renderTemplate } from "../src/config/template.js";
 

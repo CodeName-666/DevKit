@@ -1,11 +1,34 @@
+/**
+ * @fileoverview Claude CLI agent implementation.
+ *
+ * Wraps the Claude Code CLI to run planning prompts, including a Windows
+ * command variant for environments that require `cmd.exe`.
+ *
+ * @module agents/claude
+ * @packageDocumentation
+ */
 import type { AgentResult, AgentRunOptions, ClaudeAgentConfig, CliAgent } from "./types.js";
 import { runSubprocess } from "../subprocess.js";
 
+/**
+ * CLI-backed agent for invoking Claude Code.
+ */
 export class ClaudeAgent implements CliAgent {
   readonly type = "claude";
 
+  /**
+   * Creates a Claude agent with the provided configuration.
+   *
+   * @param config - Claude-specific configuration settings.
+   */
   constructor(readonly config: ClaudeAgentConfig) {}
 
+  /**
+   * Runs the Claude CLI using the appropriate shell for the runtime.
+   *
+   * @param options - Runtime options and input prompt.
+   * @returns The subprocess result with captured output.
+   */
   async run(options: AgentRunOptions): Promise<AgentResult> {
     if (options.runtime === "windows-cmd") {
       return this.runWindowsCmd(options);
@@ -13,10 +36,16 @@ export class ClaudeAgent implements CliAgent {
     return this.runNative(options);
   }
 
+  /**
+   * Returns the command string used for display and diagnostics.
+   */
   getCommandString(): string {
     return `claude ${this.buildArgs().join(" ")}`;
   }
 
+  /**
+   * Normalizes optional stdout/stderr streaming callbacks.
+   */
   private getChunkCallbacks(options: AgentRunOptions): {
     onStdoutChunk?: (chunk: string) => void;
     onStderrChunk?: (chunk: string) => void;
@@ -27,6 +56,9 @@ export class ClaudeAgent implements CliAgent {
     };
   }
 
+  /**
+   * Runs the Claude CLI directly with native arguments.
+   */
   private async runNative(options: AgentRunOptions): Promise<AgentResult> {
     const chunkCallbacks = this.getChunkCallbacks(options);
     return runSubprocess({
@@ -38,6 +70,9 @@ export class ClaudeAgent implements CliAgent {
     });
   }
 
+  /**
+   * Runs the Claude CLI via cmd.exe for Windows command resolution.
+   */
   private async runWindowsCmd(options: AgentRunOptions): Promise<AgentResult> {
     const chunkCallbacks = this.getChunkCallbacks(options);
     return runSubprocess({
@@ -49,6 +84,9 @@ export class ClaudeAgent implements CliAgent {
     });
   }
 
+  /**
+   * Builds CLI arguments from the current configuration.
+   */
   private buildArgs(): string[] {
     const args = [
       "-p",

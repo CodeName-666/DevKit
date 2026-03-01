@@ -1,20 +1,47 @@
+/**
+ * @fileoverview Child process wrapper with buffered output capture.
+ *
+ * This module normalizes subprocess execution so CLI callers can rely on a
+ * consistent result object and optional streaming hooks for live output.
+ *
+ * @module subprocess
+ * @packageDocumentation
+ */
 import { spawn } from "node:child_process";
 
+/**
+ * Result of a subprocess invocation with captured output.
+ */
 export type SubprocessResult = {
+  /** Exit code reported by the child process. */
   exitCode: number;
+  /** Full stdout collected during execution. */
   stdout: string;
+  /** Full stderr collected during execution. */
   stderr: string;
 };
 
+/**
+ * Options for running a subprocess.
+ */
 export type SubprocessOptions = {
+  /** Executable or command to spawn. */
   command: string;
+  /** Arguments passed to the command. */
   args: string[];
+  /** Working directory for the child process. */
   cwd: string;
+  /** Optional stdin to send before closing the input stream. */
   stdin?: string;
+  /** Optional hook for incremental stdout processing. */
   onStdoutChunk?: (chunk: string) => void;
+  /** Optional hook for incremental stderr processing. */
   onStderrChunk?: (chunk: string) => void;
 };
 
+/**
+ * Ensures error text ends with a newline for clean terminal output.
+ */
 function ensureTrailingNewline(text: string): string {
   if (text === "" || text.endsWith("\n")) {
     return text;
@@ -23,6 +50,14 @@ function ensureTrailingNewline(text: string): string {
   return `${text}\n`;
 }
 
+/**
+ * Runs a subprocess and resolves with buffered stdout/stderr.
+ *
+ * @param options - Execution details and streaming hooks.
+ * @returns A promise that resolves with the subprocess result.
+ * @remarks
+ * The promise never rejects; errors are surfaced via the result object.
+ */
 export function runSubprocess(
   options: SubprocessOptions
 ): Promise<SubprocessResult> {

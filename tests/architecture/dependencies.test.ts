@@ -1,3 +1,12 @@
+/**
+ * @fileoverview Architecture dependency tests.
+ *
+ * Tests cover:
+ * - Import budget per source file
+ * - Absence of circular dependencies
+ *
+ * @see {@link ./helpers.js} for helper utilities
+ */
 import { describe, expect, test } from "vitest";
 import {
   getProjectImports,

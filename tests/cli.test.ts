@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Unit tests for CLI argument handling.
+ *
+ * Tests cover:
+ * - Help and version output
+ * - Run command wiring to the pipeline
+ * - Error handling for invalid commands and options
+ *
+ * @see {@link ../src/runCli.js} for implementation
+ */
 import { createRequire } from "node:module";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runPipeline } from "../src/pipeline.js";

@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Unit tests for run directory helpers.
+ *
+ * Tests cover:
+ * - Run directory creation and absolute paths
+ * - Timestamp formatting and file name conventions
+ * - Unique run IDs over time
+ *
+ * @see {@link ../src/runDir.js} for implementation
+ */
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";

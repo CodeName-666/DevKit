@@ -1,11 +1,26 @@
+/**
+ * @fileoverview CLI argument parsing and command dispatch.
+ *
+ * The CLI supports help/version output and the `run` command, translating
+ * user flags into pipeline configuration overrides.
+ *
+ * @module runCli
+ * @packageDocumentation
+ */
 import { createRequire } from "node:module";
 import { getConfig, renderConfigTemplate } from "./config/runtime.js";
 import { createAgentConfig, mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
 import { runPipeline } from "./pipeline.js";
 
+/**
+ * Result returned by the CLI handler.
+ */
 export type CliResult = {
+  /** Exit code to return to the shell. */
   code: number;
+  /** Stdout payload to print when successful. */
   stdout: string;
+  /** Stderr payload to print when errors occur. */
   stderr: string;
 };
 
@@ -18,6 +33,9 @@ type ParsedRunArgs = {
 const require = createRequire(import.meta.url);
 const { version: VERSION } = require("../package.json") as { version: string };
 
+/**
+ * Formats a message template using configuration variables.
+ */
 function formatMessage(
   template: string,
   values: Record<string, unknown> = {}
@@ -25,10 +43,16 @@ function formatMessage(
   return renderConfigTemplate(template, values);
 }
 
+/**
+ * Narrowing helper for supported agent types.
+ */
 function isAgentType(value: string): value is "claude" | "codex" {
   return value === "claude" || value === "codex";
 }
 
+/**
+ * Parses arguments for the `run` command.
+ */
 function parseRunArgs(args: string[]): ParsedRunArgs {
   const taskParts: string[] = [];
   const overrides: PipelineConfigOverrides = {};
@@ -110,6 +134,9 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
   return { task: taskParts.join(" ").trim(), overrides };
 }
 
+/**
+ * Builds the CLI usage text from configured messages.
+ */
 function usageText(): string {
   const usage = getConfig().messages.cli.usage;
 
@@ -128,6 +155,12 @@ function usageText(): string {
   ].join("\n");
 }
 
+/**
+ * Runs the CLI command dispatcher.
+ *
+ * @param args - Raw CLI arguments (excluding node and script path).
+ * @returns Result object with exit code and output.
+ */
 export async function runCli(args: string[]): Promise<CliResult> {
   const [command, ...rest] = args;
 

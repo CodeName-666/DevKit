@@ -1,3 +1,12 @@
+/**
+ * @fileoverview Unit tests for the Claude CLI agent.
+ *
+ * Tests cover:
+ * - Command string composition for flags
+ * - Native vs Windows command execution paths
+ *
+ * @see {@link ../../src/agents/claude.js} for implementation
+ */
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { ClaudeAgent } from "../../src/agents/claude.js";
 import { runSubprocess } from "../../src/subprocess.js";

@@ -1,3 +1,12 @@
+/**
+ * @fileoverview YAML configuration loader with simple caching.
+ *
+ * The loader resolves config files relative to the bundled config directory,
+ * parses them once, and reuses the result for fast subsequent access.
+ *
+ * @module config/loader
+ * @packageDocumentation
+ */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +24,14 @@ const CONFIG_DIR = resolve(moduleDir, "../../config");
 
 let cachedConfig: AppConfig | null = null;
 
+/**
+ * Loads and parses a YAML file from the config directory.
+ *
+ * @typeParam T - Expected shape of the parsed config.
+ * @param relativePath - Path relative to the config root.
+ * @returns Parsed YAML content.
+ * @throws When the file is missing or contains invalid YAML.
+ */
 export function loadYamlFile<T>(relativePath: string): T {
   const absolutePath = resolve(CONFIG_DIR, relativePath);
   if (!existsSync(absolutePath)) {
@@ -31,6 +48,11 @@ export function loadYamlFile<T>(relativePath: string): T {
   }
 }
 
+/**
+ * Loads the full application configuration, caching the result.
+ *
+ * @returns The resolved application configuration.
+ */
 export function loadConfig(): AppConfig {
   if (cachedConfig) {
     return cachedConfig;
@@ -49,6 +71,9 @@ export function loadConfig(): AppConfig {
   return cachedConfig;
 }
 
+/**
+ * Clears the cached configuration to force a reload.
+ */
 export function resetConfigCache(): void {
   cachedConfig = null;
 }

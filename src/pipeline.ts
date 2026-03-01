@@ -1,3 +1,12 @@
+/**
+ * @fileoverview Pipeline orchestration for plan and implementation runs.
+ *
+ * The pipeline coordinates agent execution, captures output, and reports
+ * status updates to callers via an optional callback.
+ *
+ * @module pipeline
+ * @packageDocumentation
+ */
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAgent } from "./agents/index.js";
@@ -6,15 +15,28 @@ import type { PipelineConfig } from "./config/types.js";
 import { createRunDir } from "./runDir.js";
 import { runSubprocess, type SubprocessResult } from "./subprocess.js";
 
+/**
+ * Outcome of a pipeline run.
+ */
 export type PipelineResult = {
+  /** Whether the run completed successfully. */
   success: boolean;
+  /** Run identifier used for directory naming. */
   runId: string;
+  /** Path to the generated plan file. */
   planPath: string;
+  /** Optional error message when a run fails. */
   error?: string;
 };
 
+/**
+ * Runtime mode for CLI invocation.
+ */
 export type CliRuntime = "native" | "windows-cmd";
 
+/**
+ * Detects whether CLI commands should run via cmd.exe.
+ */
 function resolveCliRuntime(): CliRuntime {
   return (
     process.platform === "win32" ||
@@ -24,6 +46,9 @@ function resolveCliRuntime(): CliRuntime {
     : "native";
 }
 
+/**
+ * Adapts paths for Windows command shells (including WSL path mapping).
+ */
 function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
   if (runtime !== "windows-cmd") {
     return filePath;
@@ -48,6 +73,9 @@ function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
   return `${drive}:\\${rest}`;
 }
 
+/**
+ * Builds a pipeline error message from a failed agent step.
+ */
 function formatStepError(agent: string, result: SubprocessResult): string {
   const errors = getConfig().messages.pipeline.errors;
   const details = result.stderr.trim() || result.stdout.trim() || errors.noOutput;
@@ -59,6 +87,9 @@ function formatDuration(ms: number): string {
   return `${seconds}s`;
 }
 
+/**
+ * Extracts the first readable status line from agent output.
+ */
 function firstStatusLine(result: SubprocessResult): string {
   const noOutput = getConfig().messages.pipeline.errors.noOutput;
   const content = result.stderr.trim() || result.stdout.trim();
@@ -87,6 +118,9 @@ function buildImplPrompt(planPath: string): string {
   return renderConfigTemplate(getConfig().prompts.impl.template, { planPath });
 }
 
+/**
+ * Emits streaming agent output lines to the status callback.
+ */
 function emitLiveAgentOutput(
   agent: string,
   stream: "stdout" | "stderr",
@@ -107,6 +141,9 @@ function emitLiveAgentOutput(
   });
 }
 
+/**
+ * Reads a snapshot of git status to detect no-op implementations.
+ */
 async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
   if (!existsSync(join(cwd, ".git"))) {
     return null;
@@ -125,6 +162,15 @@ async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
   return result.stdout;
 }
 
+/**
+ * Runs the full DevKit pipeline: plan first, then implementation.
+ *
+ * @param task - Task description to plan and implement.
+ * @param cwd - Working directory for the run.
+ * @param config - Optional pipeline configuration overrides.
+ * @param onStatus - Optional status callback for live updates.
+ * @returns The pipeline result containing run metadata and success state.
+ */
 export async function runPipeline(
   task: string,
   cwd: string,

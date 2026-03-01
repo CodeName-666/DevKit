@@ -1,3 +1,12 @@
+/**
+ * @fileoverview Unit tests for the Codex CLI agent.
+ *
+ * Tests cover:
+ * - Command string composition for bypass flags
+ * - Native vs Windows command execution paths
+ *
+ * @see {@link ../../src/agents/codex.js} for implementation
+ */
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { CodexAgent } from "../../src/agents/codex.js";
 import { runSubprocess } from "../../src/subprocess.js";

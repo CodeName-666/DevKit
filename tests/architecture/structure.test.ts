@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Architecture structure tests.
+ *
+ * Tests cover:
+ * - Forbidden iteration and batching patterns
+ * - Forbidden class name patterns
+ * - File count and line count budgets
+ *
+ * @see {@link ./helpers.js} for helper utilities
+ */
 import { describe, expect, test } from "vitest";
 import { getSourceFiles } from "./helpers.js";
 

@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Unit tests for pipeline orchestration.
+ *
+ * Tests cover:
+ * - Run directory creation and persisted artifacts
+ * - Failure modes for planner and implementer steps
+ * - Custom configuration handling and status callbacks
+ *
+ * @see {@link ../src/pipeline.js} for implementation
+ */
 import {
   existsSync,
   mkdirSync,

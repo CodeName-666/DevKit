@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Unit tests for configuration loading.
+ *
+ * Tests cover:
+ * - Full config loading and cached results
+ * - Individual YAML file parsing
+ * - Error handling for missing files
+ *
+ * @see {@link ../src/config/loader.js} for implementation
+ */
 import { beforeEach, describe, expect, test } from "vitest";
 import { loadConfig, loadYamlFile } from "../src/config/loader.js";
 import { clearConfigCache } from "../src/config/runtime.js";

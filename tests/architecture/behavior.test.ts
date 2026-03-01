@@ -1,3 +1,13 @@
+/**
+ * @fileoverview Architecture behavior tests for the pipeline.
+ *
+ * Tests cover:
+ * - Sequential planner then implementer execution
+ * - Early abort when planning fails
+ * - Plan file as the sole handoff between agents
+ *
+ * @see {@link ../../src/pipeline.js} for implementation
+ */
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

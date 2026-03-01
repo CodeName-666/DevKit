@@ -1,34 +1,76 @@
+/**
+ * @fileoverview Configuration schema types for DevKit.
+ *
+ * These types define the shape of YAML-driven configuration so runtime code
+ * can rely on typed access after initial parsing.
+ *
+ * @module config/types
+ * @packageDocumentation
+ */
 import type { AnyAgentConfig, ClaudeAgentConfig, CodexAgentConfig } from "../agents/types.js";
 
+/**
+ * Template definition for prompt rendering.
+ */
 export type PromptTemplateConfig = {
+  /** Template string with variable placeholders. */
   template: string;
+  /** Optional default sections to include when building prompts. */
   defaultSections?: string[];
 };
 
+/**
+ * Named role for a pipeline agent.
+ */
 export type AgentRole = "planner" | "implementer";
 
+/**
+ * Mapping of roles to agent configuration.
+ */
 export type RoleConfig = {
+  /** Agent configuration used for planning. */
   planner: AnyAgentConfig;
+  /** Agent configuration used for implementation. */
   implementer: AnyAgentConfig;
 };
 
+/**
+ * Preset agent configuration defaults per provider.
+ */
 export type AgentPresetsConfig = {
+  /** Default Claude configuration without a type discriminator. */
   claude: Omit<ClaudeAgentConfig, "type">;
+  /** Default Codex configuration without a type discriminator. */
   codex: Omit<CodexAgentConfig, "type">;
 };
 
+/**
+ * Default configuration values applied when user overrides are missing.
+ */
 export type DefaultsConfig = {
+  /** Role mapping defaults for the pipeline. */
   roles: RoleConfig;
+  /** Provider-specific agent defaults. */
   agentPresets: AgentPresetsConfig;
 };
 
+/**
+ * Pipeline configuration assembled for a run.
+ */
 export type PipelineConfig = {
+  /** Resolved role mapping for the pipeline. */
   roles: RoleConfig;
+  /** Optional Claude-specific configuration overrides. */
   claude?: ClaudeAgentConfig;
+  /** Optional Codex-specific configuration overrides. */
   codex?: CodexAgentConfig;
 };
 
+/**
+ * Text used for CLI help, errors, and success output.
+ */
 export type CliMessagesConfig = {
+  /** Usage text and option labels. */
   usage: {
     header: string;
     commands: {
@@ -43,6 +85,7 @@ export type CliMessagesConfig = {
       implementer: string;
     };
   };
+  /** User-facing error messages. */
   errors: {
     missingTask: string;
     missingTools: string;
@@ -52,6 +95,7 @@ export type CliMessagesConfig = {
     unknownCommand: string;
     pipelineFailed: string;
   };
+  /** User-facing success messages. */
   success: {
     runComplete: string;
     runId: string;
@@ -59,7 +103,11 @@ export type CliMessagesConfig = {
   };
 };
 
+/**
+ * Pipeline status and error messaging.
+ */
 export type PipelineMessagesConfig = {
+  /** Status messages emitted during a run. */
   status: {
     runStarted: string;
     step1: string;
@@ -69,6 +117,7 @@ export type PipelineMessagesConfig = {
     implementerNoChanges: string;
     runSuccess: string;
   };
+  /** Error messages emitted when steps fail. */
   errors: {
     plannerFailedStatus: string;
     implementerFailedStatus: string;
@@ -83,17 +132,27 @@ export type PipelineMessagesConfig = {
   };
 };
 
+/**
+ * Combined messages used by CLI and pipeline output.
+ */
 export type MessagesConfig = {
+  /** CLI-facing messages. */
   cli: CliMessagesConfig;
+  /** Pipeline-facing messages. */
   pipeline: PipelineMessagesConfig;
 };
 
+/**
+ * Paths used for run directories and output files.
+ */
 export type PathsConfig = {
+  /** Run directory naming and placement. */
   runDirectory: {
     base: string;
     subdir: string;
     timestampFormat: string;
   };
+  /** File names within a run directory. */
   files: {
     plan: string;
     config: string;
@@ -104,12 +163,19 @@ export type PathsConfig = {
   };
 };
 
+/**
+ * Root configuration loaded from YAML files.
+ */
 export type AppConfig = {
+  /** Prompt templates for plan and implementation steps. */
   prompts: {
     plan: PromptTemplateConfig;
     impl: PromptTemplateConfig;
   };
+  /** Default settings applied to runs. */
   defaults: DefaultsConfig;
+  /** User-facing CLI and pipeline messages. */
   messages: MessagesConfig;
+  /** Output and run directory paths. */
   paths: PathsConfig;
 };

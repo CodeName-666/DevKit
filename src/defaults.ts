@@ -1,3 +1,12 @@
+/**
+ * @fileoverview Default configuration assembly and merge helpers.
+ *
+ * This module builds agent defaults from YAML presets and merges optional
+ * overrides into a pipeline-ready configuration.
+ *
+ * @module defaults
+ * @packageDocumentation
+ */
 import { getConfig } from "./config/runtime.js";
 import type { PipelineConfig } from "./config/types.js";
 import type {
@@ -6,27 +15,42 @@ import type {
   CodexAgentConfig
 } from "./agents/types.js";
 
+/**
+ * Optional overrides for pipeline configuration.
+ */
 export type PipelineConfigOverrides = {
+  /** Role-level overrides keyed by planner or implementer. */
   roles?: {
     planner?: Partial<AnyAgentConfig>;
     implementer?: Partial<AnyAgentConfig>;
   };
+  /** Shortcut overrides for the Claude role. */
   claude?: Partial<ClaudeAgentConfig>;
+  /** Shortcut overrides for the Codex role. */
   codex?: Partial<CodexAgentConfig>;
 };
 
 const loadedDefaults = getConfig().defaults;
 
+/**
+ * Default Claude configuration with the required discriminator.
+ */
 export const DEFAULT_CLAUDE_CONFIG: ClaudeAgentConfig = {
   type: "claude",
   ...loadedDefaults.agentPresets.claude
 };
 
+/**
+ * Default Codex configuration with the required discriminator.
+ */
 export const DEFAULT_CODEX_CONFIG: CodexAgentConfig = {
   type: "codex",
   ...loadedDefaults.agentPresets.codex
 };
 
+/**
+ * Default pipeline configuration derived from YAML defaults.
+ */
 export const DEFAULTS: PipelineConfig = {
   roles: {
     planner: loadedDefaults.roles.planner,
@@ -34,6 +58,13 @@ export const DEFAULTS: PipelineConfig = {
   }
 };
 
+/**
+ * Creates a fully typed agent config by applying overrides to defaults.
+ *
+ * @param type - Agent type discriminator.
+ * @param overrides - Optional configuration overrides.
+ * @returns A fully populated agent config.
+ */
 export function createAgentConfig(
   type: "claude",
   overrides?: Partial<ClaudeAgentConfig>
@@ -65,6 +96,9 @@ export function createAgentConfig(
   };
 }
 
+/**
+ * Merges a role config with optional overrides, respecting type changes.
+ */
 function mergeRoleConfig(
   base: AnyAgentConfig,
   override?: Partial<AnyAgentConfig>
@@ -92,6 +126,12 @@ function mergeRoleConfig(
   };
 }
 
+/**
+ * Merges user overrides into the default pipeline configuration.
+ *
+ * @param overrides - Optional overrides for roles or specific providers.
+ * @returns The resolved pipeline configuration.
+ */
 export function mergeConfig(
   overrides: PipelineConfigOverrides = {}
 ): PipelineConfig {

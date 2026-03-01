@@ -1,3 +1,12 @@
+/**
+ * @fileoverview Unit tests for default configuration merging.
+ *
+ * Tests cover:
+ * - Baseline defaults loaded from config
+ * - Merge behavior for partial overrides
+ *
+ * @see {@link ../src/defaults.js} for implementation
+ */
 import { describe, expect, test } from "vitest";
 import { DEFAULTS, mergeConfig } from "../src/defaults.js";
 
