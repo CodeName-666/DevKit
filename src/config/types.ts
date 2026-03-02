@@ -137,6 +137,24 @@ export type PipelineMessagesConfig = {
 };
 
 /**
+ * TUI status and prompt messaging.
+ */
+export type TuiMessagesConfig = {
+  /** Intro text for the interactive session. */
+  ready: string;
+  /** Prompt label for user input. */
+  prompt: string;
+  /** Success message for a completed run. */
+  runComplete: string;
+  /** Failure message for a run. */
+  runFailed: string;
+  /** Prefix for unexpected errors. */
+  errorPrefix: string;
+  /** Farewell message after exit. */
+  goodbye: string;
+};
+
+/**
  * Combined messages used by CLI and pipeline output.
  */
 export type MessagesConfig = {
@@ -144,6 +162,8 @@ export type MessagesConfig = {
   cli: CliMessagesConfig;
   /** Pipeline-facing messages. */
   pipeline: PipelineMessagesConfig;
+  /** TUI-facing messages. */
+  tui: TuiMessagesConfig;
 };
 
 /**

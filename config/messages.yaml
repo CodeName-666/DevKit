@@ -46,3 +46,10 @@ pipeline:
     implementerNoChanges: "{{agent}} hat keine Dateiaenderungen erzeugt. Logs: {{implementerStdoutPath}}, {{implementerStderrPath}}"
     pipelineAborted: "Pipeline abgebrochen: {{message}}"
     noOutput: "kein output"
+tui:
+  ready: "Bereit. Gib einen Task ein oder \"quit\" zum Beenden."
+  prompt: "> "
+  runComplete: "Run {{runId}} abgeschlossen"
+  runFailed: "Run fehlgeschlagen: {{error}}"
+  errorPrefix: "Fehler: "
+  goodbye: "Auf Wiedersehen!"

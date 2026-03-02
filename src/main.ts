@@ -9,6 +9,7 @@
  * @packageDocumentation
  */
 import { runCli } from "./runCli.js";
+import { runTui } from "./tui.js";
 
 /**
  * Runs the CLI with argv slicing and maps the result to process IO.
@@ -18,6 +19,13 @@ import { runCli } from "./runCli.js";
  */
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+
+  if (args.length === 0) {
+    const result = await runTui();
+    process.exitCode = result.code;
+    return;
+  }
+
   const result = await runCli(args);
 
   if (result.stdout) {
