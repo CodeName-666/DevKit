@@ -88,7 +88,13 @@ export class CodexAgent implements CliAgent {
    * Builds CLI arguments from the current configuration.
    */
   private buildArgs(): string[] {
-    const args = ["exec", "-"];
+    const args: string[] = [];
+
+    if (this.config.model) {
+      args.push("--model", this.config.model);
+    }
+
+    args.push("exec", "-");
 
     if (this.config.bypassApprovals) {
       args.push("--dangerously-bypass-approvals-and-sandbox");

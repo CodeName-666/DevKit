@@ -49,6 +49,29 @@ describe("ClaudeAgent", () => {
     );
   });
 
+  test("getCommandString enthaelt --model wenn gesetzt", () => {
+    const agent = new ClaudeAgent({
+      type: "claude",
+      model: "claude-opus-4-6",
+      allowedTools: "Write,Read",
+      outputFormat: "json",
+      sessionPersistence: false
+    });
+
+    expect(agent.getCommandString()).toContain("--model claude-opus-4-6");
+  });
+
+  test("getCommandString ohne --model wenn nicht gesetzt", () => {
+    const agent = new ClaudeAgent({
+      type: "claude",
+      allowedTools: "Write,Read",
+      outputFormat: "json",
+      sessionPersistence: false
+    });
+
+    expect(agent.getCommandString()).not.toContain("--model");
+  });
+
   test("run mit native runtime ruft claude direkt auf", async () => {
     const agent = new ClaudeAgent({
       type: "claude",

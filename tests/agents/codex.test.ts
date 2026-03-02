@@ -43,6 +43,18 @@ describe("CodexAgent", () => {
     expect(agent.getCommandString()).toBe("codex exec -");
   });
 
+  test("getCommandString enthaelt --model vor exec wenn gesetzt", () => {
+    const agent = new CodexAgent({
+      type: "codex",
+      model: "o4-mini",
+      bypassApprovals: true
+    });
+
+    const cmd = agent.getCommandString();
+    expect(cmd).toContain("--model o4-mini");
+    expect(cmd.indexOf("--model")).toBeLessThan(cmd.indexOf("exec"));
+  });
+
   test("run mit native runtime ruft codex direkt auf", async () => {
     const agent = new CodexAgent({
       type: "codex",

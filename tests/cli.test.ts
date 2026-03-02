@@ -67,12 +67,14 @@ describe("runCli", () => {
         roles: {
           planner: {
             type: "claude",
+            model: "claude-sonnet-4-20250514",
             allowedTools: "Write,Read,Edit,Bash",
             outputFormat: "json",
             sessionPersistence: false
           },
           implementer: {
             type: "codex",
+            model: "codex-mini-latest",
             bypassApprovals: true
           }
         }
@@ -103,18 +105,73 @@ describe("runCli", () => {
         roles: {
           planner: {
             type: "claude",
+            model: "claude-sonnet-4-20250514",
             allowedTools: "Read,Write",
             outputFormat: "json",
             sessionPersistence: false
           },
           implementer: {
             type: "codex",
+            model: "codex-mini-latest",
             bypassApprovals: true
           }
         }
       },
       expect.any(Function)
     );
+  });
+
+  test("run mit --planner-model setzt Modell", async () => {
+    runPipelineMock.mockResolvedValue({
+      success: true,
+      runId: "test-run",
+      planPath: "/tmp/plan.md"
+    });
+
+    await runCli(["run", "Task", "--planner-model", "claude-opus-4-6"]);
+
+    expect(runPipelineMock).toHaveBeenCalledWith(
+      "Task",
+      process.cwd(),
+      expect.objectContaining({
+        roles: expect.objectContaining({
+          planner: expect.objectContaining({
+            model: "claude-opus-4-6"
+          })
+        })
+      }),
+      expect.any(Function)
+    );
+  });
+
+  test("run mit --implementer-model setzt Modell", async () => {
+    runPipelineMock.mockResolvedValue({
+      success: true,
+      runId: "test-run",
+      planPath: "/tmp/plan.md"
+    });
+
+    await runCli(["run", "Task", "--implementer-model", "o4-mini"]);
+
+    expect(runPipelineMock).toHaveBeenCalledWith(
+      "Task",
+      process.cwd(),
+      expect.objectContaining({
+        roles: expect.objectContaining({
+          implementer: expect.objectContaining({
+            model: "o4-mini"
+          })
+        })
+      }),
+      expect.any(Function)
+    );
+  });
+
+  test("run ohne --planner-model Wert gibt Fehler", async () => {
+    const result = await runCli(["run", "Task", "--planner-model"]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Fehlender Wert fuer --planner-model");
   });
 
   test("run zeigt Erfolg mit Run-ID und Plan-Pfad", async () => {

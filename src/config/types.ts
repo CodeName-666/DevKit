@@ -83,6 +83,8 @@ export type CliMessagesConfig = {
       tools: string;
       planner: string;
       implementer: string;
+      plannerModel: string;
+      implementerModel: string;
     };
   };
   /** User-facing error messages. */
@@ -91,6 +93,8 @@ export type CliMessagesConfig = {
     missingTools: string;
     missingPlanner: string;
     missingImplementer: string;
+    missingPlannerModel: string;
+    missingImplementerModel: string;
     unknownOption: string;
     unknownCommand: string;
     pipelineFailed: string;

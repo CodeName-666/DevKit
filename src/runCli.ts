@@ -99,6 +99,20 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
       continue;
     }
 
+    if (current === "--planner-model") {
+      const value = args[i + 1];
+      if (!value) {
+        return { task: "", overrides, error: errors.missingPlannerModel };
+      }
+
+      overrides.roles = {
+        ...(overrides.roles ?? {}),
+        planner: { ...(overrides.roles?.planner ?? {}), model: value }
+      };
+      i += 1;
+      continue;
+    }
+
     if (current === "--implementer") {
       const value = args[i + 1];
       if (!value) {
@@ -115,6 +129,20 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
       overrides.roles = {
         ...(overrides.roles ?? {}),
         implementer: createAgentConfig(value)
+      };
+      i += 1;
+      continue;
+    }
+
+    if (current === "--implementer-model") {
+      const value = args[i + 1];
+      if (!value) {
+        return { task: "", overrides, error: errors.missingImplementerModel };
+      }
+
+      overrides.roles = {
+        ...(overrides.roles ?? {}),
+        implementer: { ...(overrides.roles?.implementer ?? {}), model: value }
       };
       i += 1;
       continue;
@@ -151,7 +179,9 @@ function usageText(): string {
     usage.options.header,
     `  ${usage.options.tools}`,
     `  ${usage.options.planner}`,
-    `  ${usage.options.implementer}`
+    `  ${usage.options.implementer}`,
+    `  ${usage.options.plannerModel}`,
+    `  ${usage.options.implementerModel}`
   ].join("\n");
 }
 

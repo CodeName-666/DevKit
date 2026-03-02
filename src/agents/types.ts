@@ -50,6 +50,8 @@ export type AgentConfig = {
  */
 export type ClaudeAgentConfig = AgentConfig & {
   type: "claude";
+  /** Optional model override for the CLI. */
+  model?: string;
   /** Tool allowlist passed to the CLI. */
   allowedTools: string;
   /** Output format requested from the planner. */
@@ -63,6 +65,8 @@ export type ClaudeAgentConfig = AgentConfig & {
  */
 export type CodexAgentConfig = AgentConfig & {
   type: "codex";
+  /** Optional model override for the CLI. */
+  model?: string;
   /** Whether approval prompts should be bypassed. */
   bypassApprovals: boolean;
 };

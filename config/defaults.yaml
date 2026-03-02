@@ -1,17 +1,21 @@
 roles:
   planner:
     type: claude
+    model: claude-sonnet-4-20250514
     allowedTools: "Write,Read,Edit,Bash"
     outputFormat: "json"
     sessionPersistence: false
   implementer:
     type: codex
+    model: codex-mini-latest
     bypassApprovals: true
 
 agentPresets:
   claude:
+    model: claude-sonnet-4-20250514
     allowedTools: "Write,Read,Edit,Bash"
     outputFormat: "json"
     sessionPersistence: false
   codex:
+    model: codex-mini-latest
     bypassApprovals: true

@@ -88,13 +88,18 @@ export class ClaudeAgent implements CliAgent {
    * Builds CLI arguments from the current configuration.
    */
   private buildArgs(): string[] {
-    const args = [
-      "-p",
+    const args = ["-p"];
+
+    if (this.config.model) {
+      args.push("--model", this.config.model);
+    }
+
+    args.push(
       "--allowedTools",
       this.config.allowedTools,
       "--output-format",
       this.config.outputFormat
-    ];
+    );
 
     if (!this.config.sessionPersistence) {
       args.push("--no-session-persistence");
