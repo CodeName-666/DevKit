@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { createInterface } from "node:readline/promises";
+import { stdin, stdout } from "node:process";
 import { join, resolve } from "node:path";
 import { getConfig, loadTemplate, renderConfigTemplate } from "./config/loader.js";
 import { runBatch } from "./batch.js";
 import { createAgentConfig, mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
-import { getRun, getRunDiff, loadManifest, type RunEntry } from "./manifest.js";
+import { getRun, getRunDiff, hasUncommittedChanges, loadManifest, resetToCommit, type RunEntry } from "./manifest.js";
 import { runImplementPhase, runPipeline, runPlanPhase, runReplanPhase } from "./pipeline.js";
 export type CliResult = { code: number; stdout: string; stderr: string };
 type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; dryRun?: boolean; context: string[]; template?: string; error?: string };
@@ -27,76 +29,17 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
   for (let i = 0; i < args.length; i += 1) {
     const current = args[i];
     if (!current) continue;
-    if (current === "--review") {
-      review = true;
-      continue;
-    }
-    if (current === "--auto-fix") {
-      autoFix = true;
-      continue;
-    }
-    if (current === "--dry-run") {
-      dryRun = true;
-      continue;
-    }
-    if (current === "--context") {
-      const value = args[i + 1];
-      if (!value) return { task: "", overrides, context, error: errors.missingContext };
-      context.push(value);
-      i += 1;
-      continue;
-    }
-    if (current === "--template") {
-      const value = args[i + 1];
-      if (!value) return { task: "", overrides, context, error: errors.missingTemplate };
-      template = value;
-      i += 1;
-      continue;
-    }
-    if (current === "--tools") {
-      const value = args[i + 1];
-      if (!value) return { task: "", overrides, error: errors.missingTools };
-      overrides.roles = { ...(overrides.roles ?? {}), planner: { ...(overrides.roles?.planner ?? {}), allowedTools: value } };
-      i += 1;
-      continue;
-    }
-    if (current === "--planner") {
-      const value = args[i + 1];
-      if (!value) return { task: "", overrides, error: errors.missingPlanner };
-      if (!isAgentType(value)) {
-        return { task: "", overrides, error: formatMessage(errors.unknownOption, { option: `${current} ${value}` }) };
-      }
-      overrides.roles = { ...(overrides.roles ?? {}), planner: createAgentConfig(value) };
-      i += 1;
-      continue;
-    }
-    if (current === "--planner-model") {
-      const value = args[i + 1];
-      if (!value) return { task: "", overrides, error: errors.missingPlannerModel };
-      overrides.roles = { ...(overrides.roles ?? {}), planner: { ...(overrides.roles?.planner ?? {}), model: value } };
-      i += 1;
-      continue;
-    }
-    if (current === "--implementer") {
-      const value = args[i + 1];
-      if (!value) return { task: "", overrides, error: errors.missingImplementer };
-      if (!isAgentType(value)) {
-        return { task: "", overrides, error: formatMessage(errors.unknownOption, { option: `${current} ${value}` }) };
-      }
-      overrides.roles = { ...(overrides.roles ?? {}), implementer: createAgentConfig(value) };
-      i += 1;
-      continue;
-    }
-    if (current === "--implementer-model") {
-      const value = args[i + 1];
-      if (!value) return { task: "", overrides, error: errors.missingImplementerModel };
-      overrides.roles = { ...(overrides.roles ?? {}), implementer: { ...(overrides.roles?.implementer ?? {}), model: value } };
-      i += 1;
-      continue;
-    }
-    if (current.startsWith("--")) {
-      return { task: "", overrides, error: formatMessage(errors.unknownOption, { option: current }) };
-    }
+    if (current === "--review") { review = true; continue; }
+    if (current === "--auto-fix") { autoFix = true; continue; }
+    if (current === "--dry-run") { dryRun = true; continue; }
+    if (current === "--context") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingContext }; context.push(value); i += 1; continue; }
+    if (current === "--template") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingTemplate }; template = value; i += 1; continue; }
+    if (current === "--tools") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingTools }; overrides.roles = { ...(overrides.roles ?? {}), planner: { ...(overrides.roles?.planner ?? {}), allowedTools: value } }; i += 1; continue; }
+    if (current === "--planner") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingPlanner }; if (!isAgentType(value)) return { task: "", overrides, context, error: formatMessage(errors.unknownOption, { option: `${current} ${value}` }) }; overrides.roles = { ...(overrides.roles ?? {}), planner: createAgentConfig(value) }; i += 1; continue; }
+    if (current === "--planner-model") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingPlannerModel }; overrides.roles = { ...(overrides.roles ?? {}), planner: { ...(overrides.roles?.planner ?? {}), model: value } }; i += 1; continue; }
+    if (current === "--implementer") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingImplementer }; if (!isAgentType(value)) return { task: "", overrides, context, error: formatMessage(errors.unknownOption, { option: `${current} ${value}` }) }; overrides.roles = { ...(overrides.roles ?? {}), implementer: createAgentConfig(value) }; i += 1; continue; }
+    if (current === "--implementer-model") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingImplementerModel }; overrides.roles = { ...(overrides.roles ?? {}), implementer: { ...(overrides.roles?.implementer ?? {}), model: value } }; i += 1; continue; }
+    if (current.startsWith("--")) return { task: "", overrides, context, error: formatMessage(errors.unknownOption, { option: current }) };
     taskParts.push(current);
   }
   return { task: taskParts.join(" ").trim(), overrides, review, autoFix, dryRun, context, template };
@@ -127,13 +70,20 @@ function parseRunIdArgs(args: string[], allowFeedback: boolean): ParsedRunIdArgs
 }
 function usageText(): string {
   const usage = getConfig().messages.cli.usage;
-  return [usage.header, "", "Commands:", `  ${usage.commands.run}`, `  ${usage.commands.plan}`, `  ${usage.commands.implement}`, `  ${usage.commands.replan}`, `  ${usage.commands.history}`, `  ${usage.commands.show}`, `  ${usage.commands.retry}`, `  ${usage.commands.diff}`, `  ${usage.commands.batch}`, `  ${usage.commands.help}`, `  ${usage.commands.version}`, "", usage.options.header, `  ${usage.options.tools}`, `  ${usage.options.planner}`, `  ${usage.options.implementer}`, `  ${usage.options.plannerModel}`, `  ${usage.options.implementerModel}`].join("\n");
+  return [usage.header, "", "Commands:", `  ${usage.commands.run}`, `  ${usage.commands.plan}`, `  ${usage.commands.implement}`, `  ${usage.commands.replan}`, `  ${usage.commands.history}`, `  ${usage.commands.show}`, `  ${usage.commands.retry}`, `  ${usage.commands.diff}`, `  ${usage.commands.batch}`, `  ${usage.commands.rollback}`, `  ${usage.commands.help}`, `  ${usage.commands.version}`, "", usage.options.header, `  ${usage.options.tools}`, `  ${usage.options.planner}`, `  ${usage.options.implementer}`, `  ${usage.options.plannerModel}`, `  ${usage.options.implementerModel}`].join("\n");
 }
 function formatDate(value: string): string { const date = new Date(value); if (Number.isNaN(date.getTime())) return value; const pad = (num: number) => String(num).padStart(2, "0"); return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`; }
 function formatHistory(runs: RunEntry[]): string {
   if (runs.length === 0) return "Keine Runs.\n";
   const header = "Run-ID              | Task                    | Status  | Datum", separator = "--------------------|-------------------------|---------|-------------------", lines = runs.map((run) => `${run.runId.padEnd(20)} | ${run.task.slice(0, 25).padEnd(25)} | ${run.status.padEnd(7)} | ${formatDate(run.startedAt).padEnd(19)}`);
   return [header, separator, ...lines, ""].join("\n");
+}
+async function confirm(question: string): Promise<boolean> {
+  const rl = createInterface({ input: stdin, output: stdout });
+  const answer = await rl.question(question);
+  rl.close();
+  const normalized = answer.trim().toLowerCase();
+  return normalized === "y" || normalized === "yes";
 }
 export async function runCli(args: string[]): Promise<CliResult> {
   const [command, ...rest] = args;
@@ -278,6 +228,33 @@ export async function runCli(args: string[]): Promise<CliResult> {
       return { code: 1, stdout: "", stderr: `${diffResult.stderr || cliErrors.pipelineFailed}\n` };
     }
     return { code: 0, stdout: diffResult.stdout, stderr: "" };
+  }
+  if (command === "rollback") {
+    const cliErrors = getConfig().messages.cli.errors;
+    let runId = ""; let force = false;
+    for (let i = 0; i < rest.length; i += 1) {
+      const current = rest[i];
+      if (!current) continue;
+      if (current === "--force") { force = true; continue; }
+      if (current.startsWith("--")) return { code: 1, stdout: "", stderr: `${formatMessage(cliErrors.unknownOption, { option: current })}\n` };
+      if (runId !== "") return { code: 1, stdout: "", stderr: `${formatMessage(cliErrors.unknownOption, { option: current })}\n` };
+      runId = current;
+    }
+    if (runId === "") return { code: 1, stdout: "", stderr: `${cliErrors.missingRunId}\n` };
+    const run = getRun(runId);
+    if (!run) return { code: 1, stdout: "", stderr: `${cliErrors.unknownRunId}\n` };
+    if (!run.gitCommitBefore) return { code: 1, stdout: "", stderr: "Kein Git-State fuer diesen Run gespeichert.\n" };
+    const dirty = await hasUncommittedChanges();
+    if (dirty) process.stderr.write("Warnung: Uncommitted changes vorhanden.\n");
+    if (!force) {
+      const ok = await confirm(`Rollback zu Commit ${run.gitCommitBefore}. Fortfahren? (y/N) `);
+      if (!ok) return { code: 1, stdout: "", stderr: "Rollback abgebrochen.\n" };
+    }
+    const resetResult = await resetToCommit(run.gitCommitBefore);
+    if (resetResult.exitCode !== 0) {
+      return { code: 1, stdout: "", stderr: `${resetResult.stderr || cliErrors.pipelineFailed}\n` };
+    }
+    return { code: 0, stdout: `Rollback zu ${run.gitCommitBefore} abgeschlossen.\n`, stderr: "" };
   }
   if (command === "batch") {
     const cliErrors = getConfig().messages.cli.errors;

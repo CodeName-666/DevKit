@@ -11,6 +11,7 @@ cli:
       retry: "retry <run-id>      Run erneut ausfuehren"
       diff: "diff <run-id>       Git-Diff des Runs anzeigen"
       batch: "batch <config.yaml> Batch-Tasks ausfuehren"
+      rollback: "rollback <run-id>  Zu Pre-Run-Commit zuruecksetzen"
       help: "help                Show this help"
       version: "version             Show CLI version"
     options:

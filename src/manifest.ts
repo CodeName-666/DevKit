@@ -50,3 +50,16 @@ export async function getRunDiff(run: RunEntry): Promise<SubprocessResult> {
   const range = run.gitCommitAfter ? `${run.gitCommitBefore}..${run.gitCommitAfter}` : run.gitCommitBefore;
   return runSubprocess({ command: "git", args: ["diff", range], cwd: process.cwd() });
 }
+
+export async function hasUncommittedChanges(): Promise<boolean> {
+  const result = await runSubprocess({
+    command: "git",
+    args: ["status", "--porcelain", "--untracked-files=all"],
+    cwd: process.cwd()
+  });
+  return result.exitCode === 0 && result.stdout.trim() !== "";
+}
+
+export async function resetToCommit(commit: string): Promise<SubprocessResult> {
+  return runSubprocess({ command: "git", args: ["reset", "--hard", commit], cwd: process.cwd() });
+}

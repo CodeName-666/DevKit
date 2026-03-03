@@ -94,6 +94,7 @@ export type CliMessagesConfig = {
       retry: string;
       diff: string;
       batch: string;
+      rollback: string;
       help: string;
       version: string;
     };
