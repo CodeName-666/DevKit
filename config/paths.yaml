@@ -2,6 +2,7 @@ runDirectory:
   base: ".agent"
   subdir: "run"
   timestampFormat: "YYYY-MM-DD_HH-mm-ss"
+manifest: ".agent/manifest.json"
 files:
   plan: "plan.md"
   config: "config.json"

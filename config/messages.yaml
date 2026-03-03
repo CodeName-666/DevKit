@@ -6,6 +6,10 @@ cli:
       plan: "plan <aufgabe>      Nur Plan erstellen"
       implement: "implement <run-id> Plan umsetzen"
       replan: "replan <run-id> [--feedback \"...\"] Plan ueberarbeiten"
+      history: "history [--limit N] Run-Historie anzeigen"
+      show: "show <run-id>       Run-Details anzeigen"
+      retry: "retry <run-id>      Run erneut ausfuehren"
+      diff: "diff <run-id>       Git-Diff des Runs anzeigen"
       help: "help                Show this help"
       version: "version             Show CLI version"
     options:

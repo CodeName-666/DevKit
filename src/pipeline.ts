@@ -6,6 +6,7 @@
  */
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import type { PipelineConfig } from "./config/types.js";
+import { saveRun } from "./manifest.js";
 import {
   runImplementPhase,
   runPlanPhase,
@@ -22,6 +23,7 @@ import {
   type ReplanResult,
   type CliRuntime
 } from "./pipelinePhases.js";
+import { runSubprocess } from "./subprocess.js";
 
 export {
   runImplementPhase,
@@ -62,32 +64,53 @@ export async function runPipeline(
   options: PipelineRunOptions = {}
 ): Promise<PipelineResult> {
   const statusMessages = getConfig().messages.pipeline.status;
-  const planResult = await runPlanPhase({ task, cwd, config, onStatus });
-  if (!planResult.success) {
-    return planResult;
-  }
-  const maxAttempts = options.review && options.autoFix ? 3 : 1;
-  let implementResult = await runImplementPhase({ runId: planResult.runId, cwd, config, onStatus });
-  if (!implementResult.success) return implementResult;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    if (!options.review) break;
-    const reviewResult = await runReviewPhase({
-      runId: planResult.runId,
-      cwd,
-      config,
-      criteria: options.criteria,
-      onStatus
-    });
-    onStatus?.(formatReviewSummary(reviewResult));
-    if (reviewResult.success && reviewResult.passed) break;
-    if (!options.autoFix || attempt === maxAttempts - 1) {
-      const failed = reviewResult.criteria.filter((entry) => entry.status === "fail");
-      const failedText = failed.length > 0 ? failed.map((entry) => entry.name).join(", ") : "Review fehlgeschlagen.";
-      return { success: false, runId: planResult.runId, planPath: implementResult.planPath, error: `Review fehlgeschlagen: ${failedText}` };
+  const startedAt = new Date().toISOString();
+  const gitBefore = await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd });
+  const gitCommitBefore = gitBefore.exitCode === 0 ? gitBefore.stdout.trim() : "";
+  let pipelineResult = await runPlanPhase({ task, cwd, config, onStatus });
+  if (pipelineResult.success) {
+    const maxAttempts = options.review && options.autoFix ? 3 : 1;
+    let implementResult = await runImplementPhase({ runId: pipelineResult.runId, cwd, config, onStatus });
+    pipelineResult = implementResult;
+    if (implementResult.success) {
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        if (!options.review) break;
+        const reviewResult = await runReviewPhase({
+          runId: pipelineResult.runId,
+          cwd,
+          config,
+          criteria: options.criteria,
+          onStatus
+        });
+        onStatus?.(formatReviewSummary(reviewResult));
+        if (reviewResult.success && reviewResult.passed) break;
+        if (!options.autoFix || attempt === maxAttempts - 1) {
+          const failed = reviewResult.criteria.filter((entry) => entry.status === "fail");
+          const failedText = failed.length > 0 ? failed.map((entry) => entry.name).join(", ") : "Review fehlgeschlagen.";
+          pipelineResult = { success: false, runId: pipelineResult.runId, planPath: implementResult.planPath, error: `Review fehlgeschlagen: ${failedText}` };
+          break;
+        }
+        implementResult = await runImplementPhase({ runId: pipelineResult.runId, cwd, config, onStatus });
+        pipelineResult = implementResult;
+        if (!implementResult.success) break;
+      }
     }
-    implementResult = await runImplementPhase({ runId: planResult.runId, cwd, config, onStatus });
-    if (!implementResult.success) return implementResult;
+    if (pipelineResult.success) {
+      onStatus?.(renderConfigTemplate(statusMessages.runSuccess, { planPath: pipelineResult.planPath }));
+    }
   }
-  onStatus?.(renderConfigTemplate(statusMessages.runSuccess, { planPath: implementResult.planPath }));
-  return implementResult;
+  const completedAt = new Date().toISOString();
+  const gitAfter = await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd });
+  const gitCommitAfter = gitAfter.exitCode === 0 ? gitAfter.stdout.trim() : undefined;
+  saveRun({
+    runId: pipelineResult.runId,
+    task,
+    status: pipelineResult.success ? "success" : "error",
+    startedAt,
+    completedAt,
+    planPath: pipelineResult.planPath,
+    gitCommitBefore,
+    gitCommitAfter
+  });
+  return pipelineResult;
 }

@@ -80,6 +80,10 @@ export type CliMessagesConfig = {
       plan: string;
       implement: string;
       replan: string;
+      history: string;
+      show: string;
+      retry: string;
+      diff: string;
       help: string;
       version: string;
     };
@@ -187,6 +191,8 @@ export type PathsConfig = {
     subdir: string;
     timestampFormat: string;
   };
+  /** Manifest file path for run history. */
+  manifest: string;
   /** File names within a run directory. */
   files: {
     plan: string;
