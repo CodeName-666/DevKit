@@ -22,7 +22,7 @@ export type PromptTemplateConfig = {
 /**
  * Named role for a pipeline agent.
  */
-export type AgentRole = "planner" | "implementer";
+export type AgentRole = "planner" | "implementer" | "reviewer";
 
 /**
  * Mapping of roles to agent configuration.
@@ -32,6 +32,8 @@ export type RoleConfig = {
   planner: AnyAgentConfig;
   /** Agent configuration used for implementation. */
   implementer: AnyAgentConfig;
+  /** Agent configuration used for review. */
+  reviewer: AnyAgentConfig;
 };
 
 /**
@@ -204,6 +206,7 @@ export type AppConfig = {
   prompts: {
     plan: PromptTemplateConfig;
     impl: PromptTemplateConfig;
+    review: PromptTemplateConfig;
   };
   /** Default settings applied to runs. */
   defaults: DefaultsConfig;

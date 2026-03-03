@@ -1,7 +1,7 @@
 roles:
   planner:
     type: claude
-    model: sonnet
+    model: opus
     allowedTools: "Write,Read,Edit,Bash"
     outputFormat: "json"
     sessionPersistence: false
@@ -10,10 +10,16 @@ roles:
     model: gpt-5.2-codex
     reasoningEffort: high
     bypassApprovals: true
+  reviewer:
+    type: claude
+    model: sonnet
+    allowedTools: "Read,Bash"
+    outputFormat: "json"
+    sessionPersistence: false
 
 agentPresets:
   claude:
-    model: sonnet
+    model: opus
     allowedTools: "Write,Read,Edit,Bash"
     outputFormat: "json"
     sessionPersistence: false

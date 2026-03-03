@@ -1,0 +1,14 @@
+template: |
+  Pruefe die Implementierung gegen den Plan.
+
+  Plan: {{planPath}}
+  Git-Diff: {{diffOutput}}
+
+  Bewerte jedes Abnahmekriterium:
+  {{#criteria}}
+  - {{.}}
+  {{/criteria}}
+
+  Gib strukturiertes Feedback:
+  - status: pass | fail
+  - details: Begruendung pro Kriterium

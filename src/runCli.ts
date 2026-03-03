@@ -6,7 +6,7 @@ import { runImplementPhase, runPipeline, runPlanPhase, runReplanPhase } from "./
 import { resolveRunDir } from "./runDir.js";
 
 export type CliResult = { code: number; stdout: string; stderr: string };
-type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; error?: string };
+type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; error?: string };
 type ParsedRunIdArgs = { runId: string; feedback?: string; error?: string };
 
 const require = createRequire(import.meta.url);
@@ -21,9 +21,19 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
   const taskParts: string[] = [];
   const overrides: PipelineConfigOverrides = {};
   const errors = getConfig().messages.cli.errors;
+  let review = false;
+  let autoFix = false;
   for (let i = 0; i < args.length; i += 1) {
     const current = args[i];
     if (!current) continue;
+    if (current === "--review") {
+      review = true;
+      continue;
+    }
+    if (current === "--auto-fix") {
+      autoFix = true;
+      continue;
+    }
     if (current === "--tools") {
       const value = args[i + 1];
       if (!value) return { task: "", overrides, error: errors.missingTools };
@@ -70,7 +80,7 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
     }
     taskParts.push(current);
   }
-  return { task: taskParts.join(" ").trim(), overrides };
+  return { task: taskParts.join(" ").trim(), overrides, review, autoFix };
 }
 
 function parseRunIdArgs(args: string[], allowFeedback: boolean): ParsedRunIdArgs {
@@ -139,8 +149,19 @@ export async function runCli(args: string[]): Promise<CliResult> {
     const config = mergeConfig(parsed.overrides);
     const pipelineResult =
       command === "run"
-        ? await runPipeline(task, process.cwd(), config, (message) => process.stderr.write(`${message}\n`))
-        : await runPlanPhase({ task, cwd: process.cwd(), config, onStatus: (message) => process.stderr.write(`${message}\n`) });
+        ? await runPipeline(
+            task,
+            process.cwd(),
+            config,
+            (message) => process.stderr.write(`${message}\n`),
+            { review: parsed.review || parsed.autoFix, autoFix: parsed.autoFix }
+          )
+        : await runPlanPhase({
+            task,
+            cwd: process.cwd(),
+            config,
+            onStatus: (message) => process.stderr.write(`${message}\n`)
+          });
     if (!pipelineResult.success) {
       return { code: 1, stdout: "", stderr: `${pipelineResult.error ?? cliErrors.pipelineFailed}\n` };
     }

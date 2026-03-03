@@ -61,7 +61,8 @@ export function loadConfig(): AppConfig {
   cachedConfig = {
     prompts: {
       plan: loadYamlFile<PromptTemplateConfig>("prompts/plan.yaml"),
-      impl: loadYamlFile<PromptTemplateConfig>("prompts/impl.yaml")
+      impl: loadYamlFile<PromptTemplateConfig>("prompts/impl.yaml"),
+      review: loadYamlFile<PromptTemplateConfig>("prompts/review.yaml")
     },
     defaults: loadYamlFile<DefaultsConfig>("defaults.yaml"),
     messages: loadYamlFile<MessagesConfig>("messages.yaml"),

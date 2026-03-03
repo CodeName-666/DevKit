@@ -54,7 +54,8 @@ export const DEFAULT_CODEX_CONFIG: CodexAgentConfig = {
 export const DEFAULTS: PipelineConfig = {
   roles: {
     planner: loadedDefaults.roles.planner,
-    implementer: loadedDefaults.roles.implementer
+    implementer: loadedDefaults.roles.implementer,
+    reviewer: loadedDefaults.roles.reviewer
   }
 };
 
@@ -145,7 +146,8 @@ export function mergeConfig(
   return {
     roles: {
       planner: mergeRoleConfig(DEFAULTS.roles.planner, plannerOverride),
-      implementer: mergeRoleConfig(DEFAULTS.roles.implementer, implementerOverride)
+      implementer: mergeRoleConfig(DEFAULTS.roles.implementer, implementerOverride),
+      reviewer: DEFAULTS.roles.reviewer
     }
   };
 }

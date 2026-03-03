@@ -29,6 +29,18 @@ export type ReplanOptions = {
   feedback?: string;
   onStatus?: (msg: string) => void;
 };
+export type ReviewResult = {
+  success: boolean;
+  passed: boolean;
+  criteria: Array<{ name: string; status: "pass" | "fail"; details: string }>;
+};
+export type ReviewOptions = {
+  runId: string;
+  cwd: string;
+  config?: PipelineConfig;
+  criteria?: string[];
+  onStatus?: (msg: string) => void;
+};
 export type CliRuntime = "native" | "windows-cmd";
 
 function resolveCliRuntime(): CliRuntime {
@@ -108,7 +120,23 @@ function buildPlanPrompt(task: string, planPath: string, sections?: string[]): s
 function buildImplPrompt(planPath: string): string {
   return renderConfigTemplate(getConfig().prompts.impl.template, { planPath });
 }
+function buildReviewPrompt(planPath: string, diffOutput: string, criteria: string[]): string {
+  return renderConfigTemplate(getConfig().prompts.review.template, { planPath, diffOutput, criteria });
+}
 
+function parseReviewOutput(output: string, criteria: string[]): { passed: boolean; criteria: ReviewResult["criteria"] } {
+  const statusMatch = /status:\s*(pass|fail)/i.exec(output);
+  const passed = statusMatch?.[1]?.toLowerCase() === "pass";
+  const lines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return {
+    passed,
+    criteria: criteria.map((criterion) => {
+      const line = lines.find((entry) => entry.toLowerCase().includes(criterion.toLowerCase()));
+      const status = line && /fail/i.test(line) ? "fail" : line && /pass/i.test(line) ? "pass" : passed ? "pass" : "fail";
+      return { name: criterion, status, details: line ?? "" };
+    })
+  };
+}
 export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
   const { status, errors } = getConfig().messages.pipeline;
   const resolvedConfig = options.config ?? { roles: getConfig().defaults.roles };
@@ -244,4 +272,29 @@ export async function runReplanPhase(options: ReplanOptions): Promise<ReplanResu
     options.onStatus?.(renderConfigTemplate(errors.pipelineAbortedStatus, { message }));
     return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.pipelineAborted, { message }) };
   }
+}
+export async function runReviewPhase(options: ReviewOptions): Promise<ReviewResult> {
+  const resolvedConfig = options.config ?? { roles: getConfig().defaults.roles };
+  const runDir = resolveRunDir(options.cwd, options.runId);
+  if (!existsSync(runDir.planPath)) return { success: false, passed: false, criteria: [] };
+  const diffResult = await runSubprocess({ command: "git", args: ["diff"], cwd: options.cwd });
+  const diffOutput = diffResult.exitCode === 0 ? diffResult.stdout : diffResult.stderr;
+  const criteria = options.criteria ?? [];
+  const reviewer = createAgent(resolvedConfig.roles.reviewer);
+  const reviewRuntime = resolveCliRuntime();
+  const reviewPlanPath = adaptPathForRuntime(runDir.planPath, reviewRuntime);
+  const reviewPrompt = buildReviewPrompt(reviewPlanPath, diffOutput, criteria);
+  const reviewResult = await reviewer.run({
+    cwd: options.cwd,
+    input: reviewPrompt,
+    runtime: reviewRuntime,
+    onStdoutChunk: (chunk) => emitLiveAgentOutput(reviewer.type, "stdout", chunk, options.onStatus),
+    onStderrChunk: (chunk) => emitLiveAgentOutput(reviewer.type, "stderr", chunk, options.onStatus)
+  });
+  if (reviewResult.exitCode !== 0) {
+    options.onStatus?.(formatStepError(reviewer.type, reviewResult));
+    return { success: false, passed: false, criteria: [] };
+  }
+  const parsed = parseReviewOutput(`${reviewResult.stdout}\n${reviewResult.stderr}`, criteria);
+  return { success: true, passed: parsed.passed, criteria: parsed.criteria };
 }
