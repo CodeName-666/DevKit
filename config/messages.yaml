@@ -29,6 +29,7 @@ cli:
     missingRunId: "Run-ID fehlt."
     missingFeedback: "Fehlender Wert fuer --feedback."
     missingContext: "Fehlender Wert fuer --context."
+    missingTemplate: "Fehlender Wert fuer --template."
     unknownOption: "Unbekannte Option: {{option}}"
     unknownCommand: "Unknown command: {{command}}\nRun \"devkit help\" for usage."
     unknownRunId: "Ungueltige Run-ID."

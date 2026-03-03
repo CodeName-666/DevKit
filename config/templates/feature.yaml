@@ -1,0 +1,13 @@
+name: feature
+sections:
+  - "Feature-Beschreibung"
+  - "Architektur-Entscheidungen"
+  - "Betroffene Dateien (neu, geaendert)"
+  - "API-Design (falls relevant)"
+  - "Implementierungsschritte"
+  - "Edge-Cases"
+  - "Tests"
+criteria:
+  - "Feature funktioniert wie beschrieben"
+  - "Code folgt Projekt-Konventionen"
+  - "Tests abdecken Hauptpfade"

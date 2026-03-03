@@ -1,0 +1,11 @@
+name: refactor
+sections:
+  - "Motivation fuer Refactoring"
+  - "Aktueller vs. Ziel-Zustand"
+  - "Betroffene Dateien"
+  - "Migrationsstrategie"
+  - "Abwaertskompatibilitaet"
+criteria:
+  - "Verhalten unveraendert"
+  - "Code-Qualitaet verbessert"
+  - "Alle Tests gruen"

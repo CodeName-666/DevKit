@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAgent } from "./agents/index.js";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
-import type { PipelineConfig } from "./config/types.js";
+import type { PipelineConfig, PlanTemplate } from "./config/types.js";
 import { resolveContext, type ContextFile } from "./context.js";
 import { createRunDir, resolveRunDir } from "./runDir.js";
 import { runSubprocess, type SubprocessResult } from "./subprocess.js";
@@ -11,7 +11,7 @@ export type PipelineResult = { success: boolean; runId: string; planPath: string
 export type PlanResult = PipelineResult;
 export type ImplementResult = PipelineResult;
 export type ReplanResult = PipelineResult;
-export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig; contextPaths?: string[]; onStatus?: (msg: string) => void };
+export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig; contextPaths?: string[]; template?: PlanTemplate; onStatus?: (msg: string) => void };
 export type ImplementOptions = { runId: string; cwd: string; config?: PipelineConfig; onStatus?: (msg: string) => void };
 export type ReplanOptions = { runId: string; cwd: string; config?: PipelineConfig; feedback?: string; onStatus?: (msg: string) => void };
 export type ReviewResult = { success: boolean; passed: boolean; criteria: Array<{ name: string; status: "pass" | "fail"; details: string }> };
@@ -124,7 +124,8 @@ export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
     const plannerRuntime = resolveCliRuntime();
     const plannerPlanPath = adaptPathForRuntime(runDir.planPath, plannerRuntime);
     const contextFiles = options.contextPaths?.length ? resolveContext(options.contextPaths, options.cwd) : [];
-    const planPrompt = buildPlanPrompt(options.task, plannerPlanPath, undefined, contextFiles);
+    const sections = options.template?.sections;
+    const planPrompt = buildPlanPrompt(options.task, plannerPlanPath, sections, contextFiles);
     options.onStatus?.(renderConfigTemplate(status.step1, { agent: planner.type }));
     const plannerStart = Date.now();
     const plannerResult = await planner.run({

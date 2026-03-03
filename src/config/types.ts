@@ -20,6 +20,15 @@ export type PromptTemplateConfig = {
 };
 
 /**
+ * Template definition for plan structure and review criteria.
+ */
+export type PlanTemplate = {
+  name: string;
+  sections: string[];
+  criteria: string[];
+};
+
+/**
  * Named role for a pipeline agent.
  */
 export type AgentRole = "planner" | "implementer" | "reviewer";
@@ -107,6 +116,7 @@ export type CliMessagesConfig = {
     missingRunId: string;
     missingFeedback: string;
     missingContext: string;
+    missingTemplate: string;
     unknownOption: string;
     unknownCommand: string;
     unknownRunId: string;

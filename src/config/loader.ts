@@ -16,6 +16,7 @@ import type {
   DefaultsConfig,
   MessagesConfig,
   PathsConfig,
+  PlanTemplate,
   PromptTemplateConfig
 } from "./types.js";
 
@@ -46,6 +47,10 @@ export function loadYamlFile<T>(relativePath: string): T {
     const message = error instanceof Error ? error.message : "ungueltiges YAML";
     throw new Error(`Config-Datei ungueltig (${absolutePath}): ${message}`);
   }
+}
+
+export function loadTemplate(name: string): PlanTemplate {
+  return loadYamlFile<PlanTemplate>(`templates/${name}.yaml`);
 }
 
 /**

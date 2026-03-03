@@ -1,14 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { getConfig, renderConfigTemplate } from "./config/loader.js";
+import { getConfig, loadTemplate, renderConfigTemplate } from "./config/loader.js";
 import { createAgentConfig, mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
 import { getRun, loadManifest, type RunEntry } from "./manifest.js";
 import { runImplementPhase, runPipeline, runPlanPhase, runReplanPhase } from "./pipeline.js";
 import { runSubprocess } from "./subprocess.js";
-
 export type CliResult = { code: number; stdout: string; stderr: string };
-type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; context: string[]; error?: string };
+type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; context: string[]; template?: string; error?: string };
 type ParsedRunIdArgs = { runId: string; feedback?: string; error?: string };
 
 const require = createRequire(import.meta.url);
@@ -20,17 +19,14 @@ const isAgentType = (value: string): value is "claude" | "codex" =>
   value === "claude" || value === "codex";
 
 function resolveRunPaths(runId: string): { planPath: string; configPath: string } {
-  const paths = getConfig().paths;
-  const basePath = resolve(process.cwd(), paths.runDirectory.base, paths.runDirectory.subdir, runId);
+  const paths = getConfig().paths; const basePath = resolve(process.cwd(), paths.runDirectory.base, paths.runDirectory.subdir, runId);
   return { planPath: join(basePath, paths.files.plan), configPath: join(basePath, paths.files.config) };
 }
 function parseRunArgs(args: string[]): ParsedRunArgs {
   const taskParts: string[] = [];
   const overrides: PipelineConfigOverrides = {};
   const errors = getConfig().messages.cli.errors;
-  let review = false;
-  let autoFix = false;
-  const context: string[] = [];
+  let review = false; let autoFix = false; const context: string[] = []; let template: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const current = args[i];
     if (!current) continue;
@@ -46,6 +42,13 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
       const value = args[i + 1];
       if (!value) return { task: "", overrides, context, error: errors.missingContext };
       context.push(value);
+      i += 1;
+      continue;
+    }
+    if (current === "--template") {
+      const value = args[i + 1];
+      if (!value) return { task: "", overrides, context, error: errors.missingTemplate };
+      template = value;
       i += 1;
       continue;
     }
@@ -95,12 +98,11 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
     }
     taskParts.push(current);
   }
-  return { task: taskParts.join(" ").trim(), overrides, review, autoFix, context };
+  return { task: taskParts.join(" ").trim(), overrides, review, autoFix, context, template };
 }
 function parseRunIdArgs(args: string[], allowFeedback: boolean): ParsedRunIdArgs {
   const errors = getConfig().messages.cli.errors;
-  let runId = "";
-  let feedback: string | undefined;
+  let runId = ""; let feedback: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const current = args[i];
     if (!current) continue;
@@ -127,16 +129,12 @@ function usageText(): string {
   return [usage.header, "", "Commands:", `  ${usage.commands.run}`, `  ${usage.commands.plan}`, `  ${usage.commands.implement}`, `  ${usage.commands.replan}`, `  ${usage.commands.help}`, `  ${usage.commands.version}`, "", usage.options.header, `  ${usage.options.tools}`, `  ${usage.options.planner}`, `  ${usage.options.implementer}`, `  ${usage.options.plannerModel}`, `  ${usage.options.implementerModel}`].join("\n");
 }
 function formatDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const pad = (num: number) => String(num).padStart(2, "0");
+  const date = new Date(value); if (Number.isNaN(date.getTime())) return value; const pad = (num: number) => String(num).padStart(2, "0");
   return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 function formatHistory(runs: RunEntry[]): string {
   if (runs.length === 0) return "Keine Runs.\n";
-  const header = "Run-ID              | Task                    | Status  | Datum";
-  const separator = "--------------------|-------------------------|---------|-------------------";
-  const lines = runs.map((run) => `${run.runId.padEnd(20)} | ${run.task.slice(0, 25).padEnd(25)} | ${run.status.padEnd(7)} | ${formatDate(run.startedAt).padEnd(19)}`);
+  const header = "Run-ID              | Task                    | Status  | Datum", separator = "--------------------|-------------------------|---------|-------------------", lines = runs.map((run) => `${run.runId.padEnd(20)} | ${run.task.slice(0, 25).padEnd(25)} | ${run.status.padEnd(7)} | ${formatDate(run.startedAt).padEnd(19)}`);
   return [header, separator, ...lines, ""].join("\n");
 }
 export async function runCli(args: string[]): Promise<CliResult> {
@@ -148,13 +146,19 @@ export async function runCli(args: string[]): Promise<CliResult> {
     return { code: 0, stdout: `${VERSION}\n`, stderr: "" };
   }
   if (command === "run" || command === "plan") {
-    const cliErrors = getConfig().messages.cli.errors;
-    const cliSuccess = getConfig().messages.cli.success;
+    const cliErrors = getConfig().messages.cli.errors, cliSuccess = getConfig().messages.cli.success;
     const parsed = parseRunArgs(rest);
     if (parsed.error) return { code: 1, stdout: "", stderr: `${parsed.error}\n` };
     const task = parsed.task;
     if (task === "") return { code: 1, stdout: "", stderr: `${cliErrors.missingTask}\n` };
     const config = mergeConfig(parsed.overrides);
+    let template: ReturnType<typeof loadTemplate> | undefined;
+    if (parsed.template) {
+      try { template = loadTemplate(parsed.template); } catch (error) {
+        const message = error instanceof Error ? error.message : "Template konnte nicht geladen werden.";
+        return { code: 1, stdout: "", stderr: `${message}\n` };
+      }
+    }
     const pipelineResult =
       command === "run"
         ? await runPipeline(
@@ -162,13 +166,14 @@ export async function runCli(args: string[]): Promise<CliResult> {
             process.cwd(),
             config,
             (message) => process.stderr.write(`${message}\n`),
-            { review: parsed.review || parsed.autoFix, autoFix: parsed.autoFix, contextPaths: parsed.context }
+            { review: parsed.review || parsed.autoFix, autoFix: parsed.autoFix, contextPaths: parsed.context, template }
           )
         : await runPlanPhase({
             task,
             cwd: process.cwd(),
             config,
             contextPaths: parsed.context,
+            template,
             onStatus: (message) => process.stderr.write(`${message}\n`)
           });
     if (!pipelineResult.success) {
@@ -180,8 +185,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
     return { code: 0, stdout: [cliSuccess.runComplete, formatMessage(cliSuccess.runId, { runId: pipelineResult.runId }), formatMessage(cliSuccess.planPath, { planPath: pipelineResult.planPath }), ""].join("\n"), stderr: "" };
   }
   if (command === "implement") {
-    const cliErrors = getConfig().messages.cli.errors;
-    const cliSuccess = getConfig().messages.cli.success;
+    const cliErrors = getConfig().messages.cli.errors, cliSuccess = getConfig().messages.cli.success;
     const parsed = parseRunIdArgs(rest, false);
     if (parsed.error) return { code: 1, stdout: "", stderr: `${parsed.error}\n` };
     const runPaths = resolveRunPaths(parsed.runId);
@@ -199,8 +203,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
     return { code: 0, stdout: [formatMessage(cliSuccess.implementOnly, { runId: pipelineResult.runId }), formatMessage(cliSuccess.planPath, { planPath: pipelineResult.planPath }), ""].join("\n"), stderr: "" };
   }
   if (command === "replan") {
-    const cliErrors = getConfig().messages.cli.errors;
-    const cliSuccess = getConfig().messages.cli.success;
+    const cliErrors = getConfig().messages.cli.errors, cliSuccess = getConfig().messages.cli.success;
     const parsed = parseRunIdArgs(rest, true);
     if (parsed.error) return { code: 1, stdout: "", stderr: `${parsed.error}\n` };
     const runPaths = resolveRunPaths(parsed.runId);
@@ -253,8 +256,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
     return { code: 0, stdout: output, stderr: "" };
   }
   if (command === "retry") {
-    const cliErrors = getConfig().messages.cli.errors;
-    const cliSuccess = getConfig().messages.cli.success;
+    const cliErrors = getConfig().messages.cli.errors, cliSuccess = getConfig().messages.cli.success;
     const parsed = parseRunIdArgs(rest, false);
     if (parsed.error) return { code: 1, stdout: "", stderr: `${parsed.error}\n` };
     const run = getRun(parsed.runId);

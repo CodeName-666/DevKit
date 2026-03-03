@@ -1,0 +1,12 @@
+name: bugfix
+sections:
+  - "Fehlerbeschreibung und Reproduktion"
+  - "Root-Cause-Analyse"
+  - "Betroffene Dateien"
+  - "Fix-Strategie"
+  - "Regressionsrisiken"
+  - "Testfaelle"
+criteria:
+  - "Bug ist reproduzierbar behoben"
+  - "Keine neuen Bugs eingefuehrt"
+  - "Existierende Tests laufen durch"

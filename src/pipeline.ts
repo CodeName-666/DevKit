@@ -5,7 +5,7 @@
  * @packageDocumentation
  */
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
-import type { PipelineConfig } from "./config/types.js";
+import type { PipelineConfig, PlanTemplate } from "./config/types.js";
 import { saveRun } from "./manifest.js";
 import {
   runImplementPhase,
@@ -47,6 +47,7 @@ export type PipelineRunOptions = {
   autoFix?: boolean;
   criteria?: string[];
   contextPaths?: string[];
+  template?: PlanTemplate;
 };
 
 function formatReviewSummary(result: ReviewResult): string {
@@ -68,7 +69,7 @@ export async function runPipeline(
   const startedAt = new Date().toISOString();
   const gitBefore = await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd });
   const gitCommitBefore = gitBefore.exitCode === 0 ? gitBefore.stdout.trim() : "";
-  let pipelineResult = await runPlanPhase({ task, cwd, config, contextPaths: options.contextPaths, onStatus });
+  let pipelineResult = await runPlanPhase({ task, cwd, config, contextPaths: options.contextPaths, template: options.template, onStatus });
   if (pipelineResult.success) {
     const maxAttempts = options.review && options.autoFix ? 3 : 1;
     let implementResult = await runImplementPhase({ runId: pipelineResult.runId, cwd, config, onStatus });
@@ -80,7 +81,7 @@ export async function runPipeline(
           runId: pipelineResult.runId,
           cwd,
           config,
-          criteria: options.criteria,
+          criteria: options.criteria ?? options.template?.criteria,
           onStatus
         });
         onStatus?.(formatReviewSummary(reviewResult));
