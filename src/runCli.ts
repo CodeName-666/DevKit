@@ -7,7 +7,7 @@ import { createAgentConfig, mergeConfig, type PipelineConfigOverrides } from "./
 import { getRun, getRunDiff, loadManifest, type RunEntry } from "./manifest.js";
 import { runImplementPhase, runPipeline, runPlanPhase, runReplanPhase } from "./pipeline.js";
 export type CliResult = { code: number; stdout: string; stderr: string };
-type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; context: string[]; template?: string; error?: string };
+type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; dryRun?: boolean; context: string[]; template?: string; error?: string };
 type ParsedRunIdArgs = { runId: string; feedback?: string; error?: string };
 
 const require = createRequire(import.meta.url);
@@ -18,15 +18,12 @@ const formatMessage = (template: string, values: Record<string, unknown> = {}): 
 const isAgentType = (value: string): value is "claude" | "codex" =>
   value === "claude" || value === "codex";
 
-function resolveRunPaths(runId: string): { planPath: string; configPath: string } {
-  const paths = getConfig().paths; const basePath = resolve(process.cwd(), paths.runDirectory.base, paths.runDirectory.subdir, runId);
-  return { planPath: join(basePath, paths.files.plan), configPath: join(basePath, paths.files.config) };
-}
+function resolveRunPaths(runId: string): { planPath: string; configPath: string } { const paths = getConfig().paths; const basePath = resolve(process.cwd(), paths.runDirectory.base, paths.runDirectory.subdir, runId); return { planPath: join(basePath, paths.files.plan), configPath: join(basePath, paths.files.config) }; }
 function parseRunArgs(args: string[]): ParsedRunArgs {
   const taskParts: string[] = [];
   const overrides: PipelineConfigOverrides = {};
   const errors = getConfig().messages.cli.errors;
-  let review = false; let autoFix = false; const context: string[] = []; let template: string | undefined;
+  let review = false; let autoFix = false; let dryRun = false; const context: string[] = []; let template: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const current = args[i];
     if (!current) continue;
@@ -36,6 +33,10 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
     }
     if (current === "--auto-fix") {
       autoFix = true;
+      continue;
+    }
+    if (current === "--dry-run") {
+      dryRun = true;
       continue;
     }
     if (current === "--context") {
@@ -98,7 +99,7 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
     }
     taskParts.push(current);
   }
-  return { task: taskParts.join(" ").trim(), overrides, review, autoFix, context, template };
+  return { task: taskParts.join(" ").trim(), overrides, review, autoFix, dryRun, context, template };
 }
 function parseRunIdArgs(args: string[], allowFeedback: boolean): ParsedRunIdArgs {
   const errors = getConfig().messages.cli.errors;
@@ -128,10 +129,7 @@ function usageText(): string {
   const usage = getConfig().messages.cli.usage;
   return [usage.header, "", "Commands:", `  ${usage.commands.run}`, `  ${usage.commands.plan}`, `  ${usage.commands.implement}`, `  ${usage.commands.replan}`, `  ${usage.commands.history}`, `  ${usage.commands.show}`, `  ${usage.commands.retry}`, `  ${usage.commands.diff}`, `  ${usage.commands.batch}`, `  ${usage.commands.help}`, `  ${usage.commands.version}`, "", usage.options.header, `  ${usage.options.tools}`, `  ${usage.options.planner}`, `  ${usage.options.implementer}`, `  ${usage.options.plannerModel}`, `  ${usage.options.implementerModel}`].join("\n");
 }
-function formatDate(value: string): string {
-  const date = new Date(value); if (Number.isNaN(date.getTime())) return value; const pad = (num: number) => String(num).padStart(2, "0");
-  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
+function formatDate(value: string): string { const date = new Date(value); if (Number.isNaN(date.getTime())) return value; const pad = (num: number) => String(num).padStart(2, "0"); return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`; }
 function formatHistory(runs: RunEntry[]): string {
   if (runs.length === 0) return "Keine Runs.\n";
   const header = "Run-ID              | Task                    | Status  | Datum", separator = "--------------------|-------------------------|---------|-------------------", lines = runs.map((run) => `${run.runId.padEnd(20)} | ${run.task.slice(0, 25).padEnd(25)} | ${run.status.padEnd(7)} | ${formatDate(run.startedAt).padEnd(19)}`);
@@ -166,7 +164,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
             process.cwd(),
             config,
             (message) => process.stderr.write(`${message}\n`),
-            { review: parsed.review || parsed.autoFix, autoFix: parsed.autoFix, contextPaths: parsed.context, template }
+            { review: parsed.review || parsed.autoFix, autoFix: parsed.autoFix, dryRun: parsed.dryRun, contextPaths: parsed.context, template }
           )
         : await runPlanPhase({
             task,
@@ -174,6 +172,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
             config,
             contextPaths: parsed.context,
             template,
+            dryRun: parsed.dryRun,
             onStatus: (message) => process.stderr.write(`${message}\n`)
           });
     if (!pipelineResult.success) {

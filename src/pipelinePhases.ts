@@ -4,14 +4,14 @@ import { createAgent } from "./agents/index.js";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import type { PipelineConfig, PlanTemplate } from "./config/types.js";
 import { resolveContext, type ContextFile } from "./context.js";
-import { createRunDir, resolveRunDir } from "./runDir.js";
+import { createRunDir, formatTimestampId, resolveRunDir } from "./runDir.js";
 import { runSubprocess, type SubprocessResult } from "./subprocess.js";
 
 export type PipelineResult = { success: boolean; runId: string; planPath: string; error?: string };
 export type PlanResult = PipelineResult;
 export type ImplementResult = PipelineResult;
 export type ReplanResult = PipelineResult;
-export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig; contextPaths?: string[]; template?: PlanTemplate; onStatus?: (msg: string) => void };
+export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig; contextPaths?: string[]; template?: PlanTemplate; dryRun?: boolean; onStatus?: (msg: string) => void };
 export type ImplementOptions = { runId: string; cwd: string; config?: PipelineConfig; onStatus?: (msg: string) => void };
 export type ReplanOptions = { runId: string; cwd: string; config?: PipelineConfig; feedback?: string; onStatus?: (msg: string) => void };
 export type ReviewResult = { success: boolean; passed: boolean; criteria: Array<{ name: string; status: "pass" | "fail"; details: string }> };
@@ -99,6 +99,14 @@ function buildImplPrompt(planPath: string): string {
 function buildReviewPrompt(planPath: string, diffOutput: string, criteria: string[]): string {
   return renderConfigTemplate(getConfig().prompts.review.template, { planPath, diffOutput, criteria });
 }
+function emitDryRun(prompt: string, config: PipelineConfig, command: string): void {
+  process.stdout.write("=== PLANNER PROMPT ===\n");
+  process.stdout.write(`${prompt}\n`);
+  process.stdout.write("=== CONFIG ===\n");
+  process.stdout.write(`${JSON.stringify(config, null, 2)}\n`);
+  process.stdout.write("=== AGENT COMMAND ===\n");
+  process.stdout.write(`${command}\n`);
+}
 
 function parseReviewOutput(output: string, criteria: string[]): { passed: boolean; criteria: ReviewResult["criteria"] } {
   const statusMatch = /status:\s*(pass|fail)/i.exec(output);
@@ -116,16 +124,21 @@ function parseReviewOutput(output: string, criteria: string[]): { passed: boolea
 export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
   const { status, errors } = getConfig().messages.pipeline;
   const resolvedConfig = options.config ?? { roles: getConfig().defaults.roles };
-  const runDir = createRunDir(options.cwd);
+  const runDir = options.dryRun ? resolveRunDir(options.cwd, formatTimestampId()) : createRunDir(options.cwd);
   options.onStatus?.(renderConfigTemplate(status.runStarted, { runId: runDir.id }));
   try {
-    writeFileSync(runDir.configPath, JSON.stringify(resolvedConfig, null, 2), "utf8");
     const planner = createAgent(resolvedConfig.roles.planner);
     const plannerRuntime = resolveCliRuntime();
     const plannerPlanPath = adaptPathForRuntime(runDir.planPath, plannerRuntime);
     const contextFiles = options.contextPaths?.length ? resolveContext(options.contextPaths, options.cwd) : [];
     const sections = options.template?.sections;
     const planPrompt = buildPlanPrompt(options.task, plannerPlanPath, sections, contextFiles);
+    if (options.dryRun) {
+      const command = plannerRuntime === "windows-cmd" ? `cmd.exe /d /s /c ${planner.getCommandString()}` : planner.getCommandString();
+      emitDryRun(planPrompt, resolvedConfig, command);
+      return { success: true, runId: runDir.id, planPath: runDir.planPath };
+    }
+    writeFileSync(runDir.configPath, JSON.stringify(resolvedConfig, null, 2), "utf8");
     options.onStatus?.(renderConfigTemplate(status.step1, { agent: planner.type }));
     const plannerStart = Date.now();
     const plannerResult = await planner.run({

@@ -48,6 +48,7 @@ export type PipelineRunOptions = {
   criteria?: string[];
   contextPaths?: string[];
   template?: PlanTemplate;
+  dryRun?: boolean;
 };
 
 function formatReviewSummary(result: ReviewResult): string {
@@ -66,6 +67,9 @@ export async function runPipeline(
   options: PipelineRunOptions = {}
 ): Promise<PipelineResult> {
   const statusMessages = getConfig().messages.pipeline.status;
+  if (options.dryRun) {
+    return runPlanPhase({ task, cwd, config, contextPaths: options.contextPaths, template: options.template, dryRun: true, onStatus });
+  }
   const startedAt = new Date().toISOString();
   const gitBefore = await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd });
   const gitCommitBefore = gitBefore.exitCode === 0 ? gitBefore.stdout.trim() : "";
