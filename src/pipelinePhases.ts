@@ -1,0 +1,247 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createAgent } from "./agents/index.js";
+import { getConfig, renderConfigTemplate } from "./config/loader.js";
+import type { PipelineConfig } from "./config/types.js";
+import { createRunDir, resolveRunDir } from "./runDir.js";
+import { runSubprocess, type SubprocessResult } from "./subprocess.js";
+
+export type PipelineResult = { success: boolean; runId: string; planPath: string; error?: string };
+export type PlanResult = PipelineResult;
+export type ImplementResult = PipelineResult;
+export type ReplanResult = PipelineResult;
+export type PlanOptions = {
+  task: string;
+  cwd: string;
+  config?: PipelineConfig;
+  onStatus?: (msg: string) => void;
+};
+export type ImplementOptions = {
+  runId: string;
+  cwd: string;
+  config?: PipelineConfig;
+  onStatus?: (msg: string) => void;
+};
+export type ReplanOptions = {
+  runId: string;
+  cwd: string;
+  config?: PipelineConfig;
+  feedback?: string;
+  onStatus?: (msg: string) => void;
+};
+export type CliRuntime = "native" | "windows-cmd";
+
+function resolveCliRuntime(): CliRuntime {
+  return (
+    process.platform === "win32" ||
+    (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME))
+  )
+    ? "windows-cmd"
+    : "native";
+}
+
+function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
+  if (runtime !== "windows-cmd") return filePath;
+  if (/^[A-Za-z]:[\\/]/.test(filePath)) return filePath;
+  const mappedPath = /^\/mnt\/([A-Za-z])\/(.*)$/.exec(filePath);
+  if (!mappedPath) return filePath;
+  const [, driveMatch, restMatch] = mappedPath;
+  if (!driveMatch || restMatch === undefined) return filePath;
+  const drive = driveMatch.toUpperCase();
+  const rest = restMatch.replace(/\//g, "\\");
+  return `${drive}:\\${rest}`;
+}
+
+function formatStepError(agent: string, result: SubprocessResult): string {
+  const errors = getConfig().messages.pipeline.errors;
+  const details = result.stderr.trim() || result.stdout.trim() || errors.noOutput;
+  return renderConfigTemplate(errors.stepFailed, { agent, exitCode: result.exitCode, details });
+}
+
+function formatDuration(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return `${seconds}s`;
+}
+
+function firstStatusLine(result: SubprocessResult): string {
+  const noOutput = getConfig().messages.pipeline.errors.noOutput;
+  const content = result.stderr.trim() || result.stdout.trim();
+  if (content === "") return noOutput;
+  const firstLine = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== "");
+  return (firstLine ?? noOutput).slice(0, 240);
+}
+
+function emitLiveAgentOutput(
+  agent: string,
+  stream: "stdout" | "stderr",
+  chunk: string,
+  onStatus?: (msg: string) => void
+): void {
+  if (!onStatus) return;
+  const lines = chunk
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  lines.forEach((line) => onStatus(`[${agent} ${stream}] ${line}`));
+}
+
+async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
+  if (!existsSync(join(cwd, ".git"))) return null;
+  const result = await runSubprocess({
+    command: "git",
+    args: ["status", "--porcelain", "--untracked-files=all"],
+    cwd
+  });
+  if (result.exitCode !== 0) return null;
+  return result.stdout;
+}
+
+function buildPlanPrompt(task: string, planPath: string, sections?: string[]): string {
+  const planConfig = getConfig().prompts.plan;
+  const resolvedSections = sections ?? planConfig.defaultSections ?? [];
+  return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections });
+}
+
+function buildImplPrompt(planPath: string): string {
+  return renderConfigTemplate(getConfig().prompts.impl.template, { planPath });
+}
+
+export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
+  const { status, errors } = getConfig().messages.pipeline;
+  const resolvedConfig = options.config ?? { roles: getConfig().defaults.roles };
+  const runDir = createRunDir(options.cwd);
+  options.onStatus?.(renderConfigTemplate(status.runStarted, { runId: runDir.id }));
+  try {
+    writeFileSync(runDir.configPath, JSON.stringify(resolvedConfig, null, 2), "utf8");
+    const planner = createAgent(resolvedConfig.roles.planner);
+    const plannerRuntime = resolveCliRuntime();
+    const plannerPlanPath = adaptPathForRuntime(runDir.planPath, plannerRuntime);
+    const planPrompt = buildPlanPrompt(options.task, plannerPlanPath);
+    options.onStatus?.(renderConfigTemplate(status.step1, { agent: planner.type }));
+    const plannerStart = Date.now();
+    const plannerResult = await planner.run({
+      cwd: options.cwd,
+      input: planPrompt,
+      runtime: plannerRuntime,
+      onStdoutChunk: (chunk) => emitLiveAgentOutput(planner.type, "stdout", chunk, options.onStatus),
+      onStderrChunk: (chunk) => emitLiveAgentOutput(planner.type, "stderr", chunk, options.onStatus)
+    });
+    const plannerDuration = formatDuration(Date.now() - plannerStart);
+    writeFileSync(runDir.plannerStdoutPath, plannerResult.stdout, "utf8");
+    writeFileSync(runDir.plannerStderrPath, plannerResult.stderr, "utf8");
+    if (plannerResult.exitCode !== 0) {
+      options.onStatus?.(renderConfigTemplate(errors.plannerFailedStatus, { agent: planner.type, duration: plannerDuration, exitCode: plannerResult.exitCode, details: firstStatusLine(plannerResult) }));
+      return { success: false, runId: runDir.id, planPath: runDir.planPath, error: formatStepError(planner.type, plannerResult) };
+    }
+    if (!existsSync(runDir.planPath)) {
+      options.onStatus?.(renderConfigTemplate(errors.noPlanCreatedStatus, { agent: planner.type, duration: plannerDuration }));
+      const summary = firstStatusLine({ exitCode: 0, stdout: plannerResult.stdout, stderr: "" });
+      const details = summary === "" ? "" : ` ${planner.type}-Ausgabe: ${summary}`;
+      return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.noPlanCreated, { agent: planner.type, planPath: runDir.planPath, plannerStdoutPath: runDir.plannerStdoutPath, plannerStderrPath: runDir.plannerStderrPath, details }) };
+    }
+    options.onStatus?.(renderConfigTemplate(status.plannerComplete, { agent: planner.type, duration: plannerDuration }));
+    return { success: true, runId: runDir.id, planPath: runDir.planPath };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unbekannter Fehler";
+    options.onStatus?.(renderConfigTemplate(errors.pipelineAbortedStatus, { message }));
+    return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.pipelineAborted, { message }) };
+  }
+}
+
+export async function runImplementPhase(options: ImplementOptions): Promise<ImplementResult> {
+  const { status, errors } = getConfig().messages.pipeline;
+  const resolvedConfig = options.config ?? { roles: getConfig().defaults.roles };
+  const runDir = resolveRunDir(options.cwd, options.runId);
+  if (!existsSync(runDir.planPath)) {
+    return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.noPlanCreated, { agent: resolvedConfig.roles.planner.type, planPath: runDir.planPath, plannerStdoutPath: runDir.plannerStdoutPath, plannerStderrPath: runDir.plannerStderrPath, details: "" }) };
+  }
+  try {
+    if (!existsSync(runDir.configPath)) {
+      writeFileSync(runDir.configPath, JSON.stringify(resolvedConfig, null, 2), "utf8");
+    }
+    const implementer = createAgent(resolvedConfig.roles.implementer);
+    const implementerRuntime = resolveCliRuntime();
+    const implementerPlanPath = adaptPathForRuntime(runDir.planPath, implementerRuntime);
+    const implPrompt = buildImplPrompt(implementerPlanPath);
+    options.onStatus?.(renderConfigTemplate(status.step2, { agent: implementer.type }));
+    const gitStatusBefore = await readGitStatusSnapshot(options.cwd);
+    const implementerStart = Date.now();
+    const implementerResult = await implementer.run({
+      cwd: options.cwd,
+      input: implPrompt,
+      runtime: implementerRuntime,
+      onStdoutChunk: (chunk) => emitLiveAgentOutput(implementer.type, "stdout", chunk, options.onStatus),
+      onStderrChunk: (chunk) => emitLiveAgentOutput(implementer.type, "stderr", chunk, options.onStatus)
+    });
+    const implementerDuration = formatDuration(Date.now() - implementerStart);
+    writeFileSync(runDir.implementerStdoutPath, implementerResult.stdout, "utf8");
+    writeFileSync(runDir.implementerStderrPath, implementerResult.stderr, "utf8");
+    if (implementerResult.exitCode !== 0) {
+      options.onStatus?.(renderConfigTemplate(errors.implementerFailedStatus, { agent: implementer.type, duration: implementerDuration, exitCode: implementerResult.exitCode, details: firstStatusLine(implementerResult) }));
+      return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.implementerFailed, { agent: implementer.type, exitCode: implementerResult.exitCode, details: firstStatusLine(implementerResult), implementerStdoutPath: runDir.implementerStdoutPath, implementerStderrPath: runDir.implementerStderrPath }) };
+    }
+    const gitStatusAfter = await readGitStatusSnapshot(options.cwd);
+    if (gitStatusBefore !== null && gitStatusAfter !== null && gitStatusBefore === gitStatusAfter) {
+      options.onStatus?.(renderConfigTemplate(status.implementerNoChanges, { agent: implementer.type, duration: implementerDuration }));
+      return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.implementerNoChanges, { agent: implementer.type, implementerStdoutPath: runDir.implementerStdoutPath, implementerStderrPath: runDir.implementerStderrPath }) };
+    }
+    options.onStatus?.(renderConfigTemplate(status.implementerComplete, { agent: implementer.type, duration: implementerDuration }));
+    return { success: true, runId: runDir.id, planPath: runDir.planPath };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unbekannter Fehler";
+    options.onStatus?.(renderConfigTemplate(errors.pipelineAbortedStatus, { message }));
+    return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.pipelineAborted, { message }) };
+  }
+}
+
+export async function runReplanPhase(options: ReplanOptions): Promise<ReplanResult> {
+  const { status, errors } = getConfig().messages.pipeline;
+  const resolvedConfig = options.config ?? { roles: getConfig().defaults.roles };
+  const runDir = resolveRunDir(options.cwd, options.runId);
+  if (!existsSync(runDir.planPath)) {
+    return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.noPlanCreated, { agent: resolvedConfig.roles.planner.type, planPath: runDir.planPath, plannerStdoutPath: runDir.plannerStdoutPath, plannerStderrPath: runDir.plannerStderrPath, details: "" }) };
+  }
+  try {
+    const existingPlan = readFileSync(runDir.planPath, "utf8");
+    if (!existsSync(runDir.configPath)) {
+      writeFileSync(runDir.configPath, JSON.stringify(resolvedConfig, null, 2), "utf8");
+    }
+    const planner = createAgent(resolvedConfig.roles.planner);
+    const plannerRuntime = resolveCliRuntime();
+    const plannerPlanPath = adaptPathForRuntime(runDir.planPath, plannerRuntime);
+    const basePrompt = buildPlanPrompt("Ueberarbeite den bestehenden Plan.", plannerPlanPath);
+    const feedbackBlock = options.feedback ? `\n\nFeedback:\n${options.feedback}\n` : "";
+    const planPrompt = `${basePrompt}\n\nAktueller Plan:\n${existingPlan}${feedbackBlock}`;
+    options.onStatus?.(renderConfigTemplate(status.step1, { agent: planner.type }));
+    const plannerStart = Date.now();
+    const plannerResult = await planner.run({
+      cwd: options.cwd,
+      input: planPrompt,
+      runtime: plannerRuntime,
+      onStdoutChunk: (chunk) => emitLiveAgentOutput(planner.type, "stdout", chunk, options.onStatus),
+      onStderrChunk: (chunk) => emitLiveAgentOutput(planner.type, "stderr", chunk, options.onStatus)
+    });
+    const plannerDuration = formatDuration(Date.now() - plannerStart);
+    writeFileSync(runDir.plannerStdoutPath, plannerResult.stdout, "utf8");
+    writeFileSync(runDir.plannerStderrPath, plannerResult.stderr, "utf8");
+    if (plannerResult.exitCode !== 0) {
+      options.onStatus?.(renderConfigTemplate(errors.plannerFailedStatus, { agent: planner.type, duration: plannerDuration, exitCode: plannerResult.exitCode, details: firstStatusLine(plannerResult) }));
+      return { success: false, runId: runDir.id, planPath: runDir.planPath, error: formatStepError(planner.type, plannerResult) };
+    }
+    if (!existsSync(runDir.planPath)) {
+      options.onStatus?.(renderConfigTemplate(errors.noPlanCreatedStatus, { agent: planner.type, duration: plannerDuration }));
+      const summary = firstStatusLine({ exitCode: 0, stdout: plannerResult.stdout, stderr: "" });
+      const details = summary === "" ? "" : ` ${planner.type}-Ausgabe: ${summary}`;
+      return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.noPlanCreated, { agent: planner.type, planPath: runDir.planPath, plannerStdoutPath: runDir.plannerStdoutPath, plannerStderrPath: runDir.plannerStderrPath, details }) };
+    }
+    options.onStatus?.(renderConfigTemplate(status.plannerComplete, { agent: planner.type, duration: plannerDuration }));
+    return { success: true, runId: runDir.id, planPath: runDir.planPath };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unbekannter Fehler";
+    options.onStatus?.(renderConfigTemplate(errors.pipelineAbortedStatus, { message }));
+    return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.pipelineAborted, { message }) };
+  }
+}

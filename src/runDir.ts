@@ -9,7 +9,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { getConfig } from "./config/runtime.js";
+import { getConfig } from "./config/loader.js";
 
 /**
  * Resolved paths for a single DevKit run directory.
@@ -90,6 +90,35 @@ export function createRunDir(cwd: string): RunDir {
 
   return {
     id,
+    basePath,
+    planPath,
+    configPath,
+    plannerStdoutPath,
+    plannerStderrPath,
+    implementerStdoutPath,
+    implementerStderrPath
+  };
+}
+
+/**
+ * Resolves paths for an existing run directory without creating it.
+ *
+ * @param cwd - Project root used to resolve the run directory.
+ * @param runId - Run identifier to resolve.
+ * @returns The resolved run directory paths.
+ */
+export function resolveRunDir(cwd: string, runId: string): RunDir {
+  const paths = getConfig().paths;
+  const basePath = resolve(cwd, paths.runDirectory.base, paths.runDirectory.subdir, runId);
+  const planPath = join(basePath, paths.files.plan);
+  const configPath = join(basePath, paths.files.config);
+  const plannerStdoutPath = join(basePath, paths.files.plannerStdout);
+  const plannerStderrPath = join(basePath, paths.files.plannerStderr);
+  const implementerStdoutPath = join(basePath, paths.files.implementerStdout);
+  const implementerStderrPath = join(basePath, paths.files.implementerStderr);
+
+  return {
+    id: runId,
     basePath,
     planPath,
     configPath,

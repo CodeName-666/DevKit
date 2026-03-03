@@ -3,6 +3,9 @@ cli:
     header: "Usage: devkit <command> [options]"
     commands:
       run: "run <aufgabe>       Plan erstellen und implementieren"
+      plan: "plan <aufgabe>      Nur Plan erstellen"
+      implement: "implement <run-id> Plan umsetzen"
+      replan: "replan <run-id> [--feedback \"...\"] Plan ueberarbeiten"
       help: "help                Show this help"
       version: "version             Show CLI version"
     options:
@@ -19,13 +22,19 @@ cli:
     missingImplementer: "Fehlender Wert fuer --implementer."
     missingPlannerModel: "Fehlender Wert fuer --planner-model."
     missingImplementerModel: "Fehlender Wert fuer --implementer-model."
+    missingRunId: "Run-ID fehlt."
+    missingFeedback: "Fehlender Wert fuer --feedback."
     unknownOption: "Unbekannte Option: {{option}}"
     unknownCommand: "Unknown command: {{command}}\nRun \"devkit help\" for usage."
+    unknownRunId: "Ungueltige Run-ID."
     pipelineFailed: "Pipeline fehlgeschlagen."
   success:
     runComplete: "Run erfolgreich."
     runId: "Run-ID: {{runId}}"
     planPath: "Plan: {{planPath}}"
+    planOnly: "Plan erstellt: {{runId}}"
+    implementOnly: "Implementierung gestartet fuer Run: {{runId}}"
+    replanStarted: "Ueberarbeite Plan: {{runId}}"
 pipeline:
   status:
     runStarted: "[devkit] Run gestartet (ID: {{runId}})"

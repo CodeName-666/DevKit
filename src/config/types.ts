@@ -75,6 +75,9 @@ export type CliMessagesConfig = {
     header: string;
     commands: {
       run: string;
+      plan: string;
+      implement: string;
+      replan: string;
       help: string;
       version: string;
     };
@@ -95,8 +98,11 @@ export type CliMessagesConfig = {
     missingImplementer: string;
     missingPlannerModel: string;
     missingImplementerModel: string;
+    missingRunId: string;
+    missingFeedback: string;
     unknownOption: string;
     unknownCommand: string;
+    unknownRunId: string;
     pipelineFailed: string;
   };
   /** User-facing success messages. */
@@ -104,6 +110,9 @@ export type CliMessagesConfig = {
     runComplete: string;
     runId: string;
     planPath: string;
+    planOnly: string;
+    implementOnly: string;
+    replanStarted: string;
   };
 };
 

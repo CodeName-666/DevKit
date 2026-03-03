@@ -10,7 +10,7 @@
 import * as readline from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { createRequire } from "node:module";
-import { getConfig, renderConfigTemplate } from "./config/runtime.js";
+import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import { mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
 import { runPipeline, type PipelineResult } from "./pipeline.js";
 import type { TuiMessagesConfig } from "./config/types.js";

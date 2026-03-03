@@ -7,7 +7,7 @@
  * @module defaults
  * @packageDocumentation
  */
-import { getConfig } from "./config/runtime.js";
+import { getConfig } from "./config/loader.js";
 import type { PipelineConfig } from "./config/types.js";
 import type {
   AnyAgentConfig,
