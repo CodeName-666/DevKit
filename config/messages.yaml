@@ -28,6 +28,7 @@ cli:
     missingImplementerModel: "Fehlender Wert fuer --implementer-model."
     missingRunId: "Run-ID fehlt."
     missingFeedback: "Fehlender Wert fuer --feedback."
+    missingContext: "Fehlender Wert fuer --context."
     unknownOption: "Unbekannte Option: {{option}}"
     unknownCommand: "Unknown command: {{command}}\nRun \"devkit help\" for usage."
     unknownRunId: "Ungueltige Run-ID."

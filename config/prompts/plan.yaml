@@ -5,6 +5,16 @@ template: |
   {{task}}
   </aufgabe>
 
+  {{#hasContext}}
+  <kontext>
+  Die folgenden Dateien/Ordner sind relevant:
+  {{#contextFiles}}
+  --- {{path}} ---
+  {{content}}
+  {{/contextFiles}}
+  </kontext>
+  {{/hasContext}}
+
   Schreibe den Plan als Markdown-Datei nach: {{planPath}}
 
   Der Plan soll enthalten:

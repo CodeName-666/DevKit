@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createAgent } from "./agents/index.js";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import type { PipelineConfig } from "./config/types.js";
+import { resolveContext, type ContextFile } from "./context.js";
 import { createRunDir, resolveRunDir } from "./runDir.js";
 import { runSubprocess, type SubprocessResult } from "./subprocess.js";
 
@@ -10,37 +11,11 @@ export type PipelineResult = { success: boolean; runId: string; planPath: string
 export type PlanResult = PipelineResult;
 export type ImplementResult = PipelineResult;
 export type ReplanResult = PipelineResult;
-export type PlanOptions = {
-  task: string;
-  cwd: string;
-  config?: PipelineConfig;
-  onStatus?: (msg: string) => void;
-};
-export type ImplementOptions = {
-  runId: string;
-  cwd: string;
-  config?: PipelineConfig;
-  onStatus?: (msg: string) => void;
-};
-export type ReplanOptions = {
-  runId: string;
-  cwd: string;
-  config?: PipelineConfig;
-  feedback?: string;
-  onStatus?: (msg: string) => void;
-};
-export type ReviewResult = {
-  success: boolean;
-  passed: boolean;
-  criteria: Array<{ name: string; status: "pass" | "fail"; details: string }>;
-};
-export type ReviewOptions = {
-  runId: string;
-  cwd: string;
-  config?: PipelineConfig;
-  criteria?: string[];
-  onStatus?: (msg: string) => void;
-};
+export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig; contextPaths?: string[]; onStatus?: (msg: string) => void };
+export type ImplementOptions = { runId: string; cwd: string; config?: PipelineConfig; onStatus?: (msg: string) => void };
+export type ReplanOptions = { runId: string; cwd: string; config?: PipelineConfig; feedback?: string; onStatus?: (msg: string) => void };
+export type ReviewResult = { success: boolean; passed: boolean; criteria: Array<{ name: string; status: "pass" | "fail"; details: string }> };
+export type ReviewOptions = { runId: string; cwd: string; config?: PipelineConfig; criteria?: string[]; onStatus?: (msg: string) => void };
 export type CliRuntime = "native" | "windows-cmd";
 
 function resolveCliRuntime(): CliRuntime {
@@ -111,10 +86,11 @@ async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
   return result.stdout;
 }
 
-function buildPlanPrompt(task: string, planPath: string, sections?: string[]): string {
+function buildPlanPrompt(task: string, planPath: string, sections?: string[], contextFiles?: ContextFile[]): string {
   const planConfig = getConfig().prompts.plan;
   const resolvedSections = sections ?? planConfig.defaultSections ?? [];
-  return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections });
+  const files = contextFiles ?? [];
+  return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections, hasContext: files.length > 0, contextFiles: files });
 }
 
 function buildImplPrompt(planPath: string): string {
@@ -147,7 +123,8 @@ export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
     const planner = createAgent(resolvedConfig.roles.planner);
     const plannerRuntime = resolveCliRuntime();
     const plannerPlanPath = adaptPathForRuntime(runDir.planPath, plannerRuntime);
-    const planPrompt = buildPlanPrompt(options.task, plannerPlanPath);
+    const contextFiles = options.contextPaths?.length ? resolveContext(options.contextPaths, options.cwd) : [];
+    const planPrompt = buildPlanPrompt(options.task, plannerPlanPath, undefined, contextFiles);
     options.onStatus?.(renderConfigTemplate(status.step1, { agent: planner.type }));
     const plannerStart = Date.now();
     const plannerResult = await planner.run({

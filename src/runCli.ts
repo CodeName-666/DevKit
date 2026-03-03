@@ -8,7 +8,7 @@ import { runImplementPhase, runPipeline, runPlanPhase, runReplanPhase } from "./
 import { runSubprocess } from "./subprocess.js";
 
 export type CliResult = { code: number; stdout: string; stderr: string };
-type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; error?: string };
+type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; context: string[]; error?: string };
 type ParsedRunIdArgs = { runId: string; feedback?: string; error?: string };
 
 const require = createRequire(import.meta.url);
@@ -30,6 +30,7 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
   const errors = getConfig().messages.cli.errors;
   let review = false;
   let autoFix = false;
+  const context: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const current = args[i];
     if (!current) continue;
@@ -39,6 +40,13 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
     }
     if (current === "--auto-fix") {
       autoFix = true;
+      continue;
+    }
+    if (current === "--context") {
+      const value = args[i + 1];
+      if (!value) return { task: "", overrides, context, error: errors.missingContext };
+      context.push(value);
+      i += 1;
       continue;
     }
     if (current === "--tools") {
@@ -87,7 +95,7 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
     }
     taskParts.push(current);
   }
-  return { task: taskParts.join(" ").trim(), overrides, review, autoFix };
+  return { task: taskParts.join(" ").trim(), overrides, review, autoFix, context };
 }
 function parseRunIdArgs(args: string[], allowFeedback: boolean): ParsedRunIdArgs {
   const errors = getConfig().messages.cli.errors;
@@ -154,12 +162,13 @@ export async function runCli(args: string[]): Promise<CliResult> {
             process.cwd(),
             config,
             (message) => process.stderr.write(`${message}\n`),
-            { review: parsed.review || parsed.autoFix, autoFix: parsed.autoFix }
+            { review: parsed.review || parsed.autoFix, autoFix: parsed.autoFix, contextPaths: parsed.context }
           )
         : await runPlanPhase({
             task,
             cwd: process.cwd(),
             config,
+            contextPaths: parsed.context,
             onStatus: (message) => process.stderr.write(`${message}\n`)
           });
     if (!pipelineResult.success) {

@@ -106,6 +106,7 @@ export type CliMessagesConfig = {
     missingImplementerModel: string;
     missingRunId: string;
     missingFeedback: string;
+    missingContext: string;
     unknownOption: string;
     unknownCommand: string;
     unknownRunId: string;

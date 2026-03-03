@@ -46,6 +46,7 @@ export type PipelineRunOptions = {
   review?: boolean;
   autoFix?: boolean;
   criteria?: string[];
+  contextPaths?: string[];
 };
 
 function formatReviewSummary(result: ReviewResult): string {
@@ -67,7 +68,7 @@ export async function runPipeline(
   const startedAt = new Date().toISOString();
   const gitBefore = await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd });
   const gitCommitBefore = gitBefore.exitCode === 0 ? gitBefore.stdout.trim() : "";
-  let pipelineResult = await runPlanPhase({ task, cwd, config, onStatus });
+  let pipelineResult = await runPlanPhase({ task, cwd, config, contextPaths: options.contextPaths, onStatus });
   if (pipelineResult.success) {
     const maxAttempts = options.review && options.autoFix ? 3 : 1;
     let implementResult = await runImplementPhase({ runId: pipelineResult.runId, cwd, config, onStatus });
