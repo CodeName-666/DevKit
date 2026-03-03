@@ -10,6 +10,7 @@ cli:
       show: "show <run-id>       Run-Details anzeigen"
       retry: "retry <run-id>      Run erneut ausfuehren"
       diff: "diff <run-id>       Git-Diff des Runs anzeigen"
+      batch: "batch <config.yaml> Batch-Tasks ausfuehren"
       help: "help                Show this help"
       version: "version             Show CLI version"
     options:
@@ -30,6 +31,7 @@ cli:
     missingFeedback: "Fehlender Wert fuer --feedback."
     missingContext: "Fehlender Wert fuer --context."
     missingTemplate: "Fehlender Wert fuer --template."
+    missingBatchConfig: "Fehlender Pfad fuer batch."
     unknownOption: "Unbekannte Option: {{option}}"
     unknownCommand: "Unknown command: {{command}}\nRun \"devkit help\" for usage."
     unknownRunId: "Ungueltige Run-ID."

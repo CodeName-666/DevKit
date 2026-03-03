@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { getConfig, loadTemplate, renderConfigTemplate } from "./config/loader.js";
+import { runBatch } from "./batch.js";
 import { createAgentConfig, mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
-import { getRun, loadManifest, type RunEntry } from "./manifest.js";
+import { getRun, getRunDiff, loadManifest, type RunEntry } from "./manifest.js";
 import { runImplementPhase, runPipeline, runPlanPhase, runReplanPhase } from "./pipeline.js";
-import { runSubprocess } from "./subprocess.js";
 export type CliResult = { code: number; stdout: string; stderr: string };
 type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; context: string[]; template?: string; error?: string };
 type ParsedRunIdArgs = { runId: string; feedback?: string; error?: string };
@@ -126,7 +126,7 @@ function parseRunIdArgs(args: string[], allowFeedback: boolean): ParsedRunIdArgs
 }
 function usageText(): string {
   const usage = getConfig().messages.cli.usage;
-  return [usage.header, "", "Commands:", `  ${usage.commands.run}`, `  ${usage.commands.plan}`, `  ${usage.commands.implement}`, `  ${usage.commands.replan}`, `  ${usage.commands.help}`, `  ${usage.commands.version}`, "", usage.options.header, `  ${usage.options.tools}`, `  ${usage.options.planner}`, `  ${usage.options.implementer}`, `  ${usage.options.plannerModel}`, `  ${usage.options.implementerModel}`].join("\n");
+  return [usage.header, "", "Commands:", `  ${usage.commands.run}`, `  ${usage.commands.plan}`, `  ${usage.commands.implement}`, `  ${usage.commands.replan}`, `  ${usage.commands.history}`, `  ${usage.commands.show}`, `  ${usage.commands.retry}`, `  ${usage.commands.diff}`, `  ${usage.commands.batch}`, `  ${usage.commands.help}`, `  ${usage.commands.version}`, "", usage.options.header, `  ${usage.options.tools}`, `  ${usage.options.planner}`, `  ${usage.options.implementer}`, `  ${usage.options.plannerModel}`, `  ${usage.options.implementerModel}`].join("\n");
 }
 function formatDate(value: string): string {
   const date = new Date(value); if (Number.isNaN(date.getTime())) return value; const pad = (num: number) => String(num).padStart(2, "0");
@@ -191,12 +191,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
     const runPaths = resolveRunPaths(parsed.runId);
     if (!existsSync(runPaths.planPath)) return { code: 1, stdout: "", stderr: `${cliErrors.unknownRunId}\n` };
     const config = mergeConfig({});
-    const pipelineResult = await runImplementPhase({
-      runId: parsed.runId,
-      cwd: process.cwd(),
-      config,
-      onStatus: (message) => process.stderr.write(`${message}\n`)
-    });
+    const pipelineResult = await runImplementPhase({ runId: parsed.runId, cwd: process.cwd(), config, onStatus: (message) => process.stderr.write(`${message}\n`) });
     if (!pipelineResult.success) {
       return { code: 1, stdout: "", stderr: `${pipelineResult.error ?? cliErrors.pipelineFailed}\n` };
     }
@@ -209,13 +204,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
     const runPaths = resolveRunPaths(parsed.runId);
     if (!existsSync(runPaths.planPath)) return { code: 1, stdout: "", stderr: `${cliErrors.unknownRunId}\n` };
     const config = mergeConfig({});
-    const pipelineResult = await runReplanPhase({
-      runId: parsed.runId,
-      feedback: parsed.feedback,
-      cwd: process.cwd(),
-      config,
-      onStatus: (message) => process.stderr.write(`${message}\n`)
-    });
+    const pipelineResult = await runReplanPhase({ runId: parsed.runId, feedback: parsed.feedback, cwd: process.cwd(), config, onStatus: (message) => process.stderr.write(`${message}\n`) });
     if (!pipelineResult.success) {
       return { code: 1, stdout: "", stderr: `${pipelineResult.error ?? cliErrors.pipelineFailed}\n` };
     }
@@ -285,12 +274,21 @@ export async function runCli(args: string[]): Promise<CliResult> {
     if (!run.gitCommitBefore) {
       return { code: 1, stdout: "", stderr: "Kein Git-State fuer diesen Run gespeichert.\n" };
     }
-    const range = run.gitCommitAfter ? `${run.gitCommitBefore}..${run.gitCommitAfter}` : run.gitCommitBefore;
-    const diffResult = await runSubprocess({ command: "git", args: ["diff", range], cwd: process.cwd() });
+    const diffResult = await getRunDiff(run);
     if (diffResult.exitCode !== 0) {
       return { code: 1, stdout: "", stderr: `${diffResult.stderr || cliErrors.pipelineFailed}\n` };
     }
     return { code: 0, stdout: diffResult.stdout, stderr: "" };
+  }
+  if (command === "batch") {
+    const cliErrors = getConfig().messages.cli.errors;
+    const configPath = rest[0];
+    if (!configPath) return { code: 1, stdout: "", stderr: `${cliErrors.missingBatchConfig}\n` };
+    const result = await runBatch(configPath);
+    const summary = `Batch abgeschlossen: ${result.successful}/${result.total} erfolgreich, ${result.failed} fehlgeschlagen`;
+    const lines = result.results.map((entry) => `${entry.status} | ${entry.runId} | ${entry.task}`);
+    const output = [summary, ...lines, ""].join("\n");
+    return { code: result.failed > 0 ? 1 : 0, stdout: output, stderr: "" };
   }
   return {
     code: 1,

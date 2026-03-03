@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { getConfig } from "./config/loader.js";
+import { runSubprocess, type SubprocessResult } from "./subprocess.js";
 
 export type RunEntry = {
   runId: string;
@@ -43,4 +44,9 @@ export function saveRun(run: RunEntry): void {
 
 export function getRun(runId: string): RunEntry | undefined {
   return loadManifest().runs.find((entry) => entry.runId === runId);
+}
+
+export async function getRunDiff(run: RunEntry): Promise<SubprocessResult> {
+  const range = run.gitCommitAfter ? `${run.gitCommitBefore}..${run.gitCommitAfter}` : run.gitCommitBefore;
+  return runSubprocess({ command: "git", args: ["diff", range], cwd: process.cwd() });
 }

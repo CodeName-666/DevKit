@@ -93,6 +93,7 @@ export type CliMessagesConfig = {
       show: string;
       retry: string;
       diff: string;
+      batch: string;
       help: string;
       version: string;
     };
@@ -117,6 +118,7 @@ export type CliMessagesConfig = {
     missingFeedback: string;
     missingContext: string;
     missingTemplate: string;
+    missingBatchConfig: string;
     unknownOption: string;
     unknownCommand: string;
     unknownRunId: string;
