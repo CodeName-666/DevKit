@@ -14,10 +14,13 @@ describe("defaults", () => {
   test("DEFAULTS hat erwartete Werte", () => {
     expect(DEFAULTS.roles.planner).toMatchObject({
       type: "claude",
+      model: "sonnet",
       allowedTools: "Write,Read,Edit,Bash"
     });
     expect(DEFAULTS.roles.implementer).toMatchObject({
       type: "codex",
+      model: "gpt-5.2-codex",
+      reasoningEffort: "high",
       bypassApprovals: true
     });
   });

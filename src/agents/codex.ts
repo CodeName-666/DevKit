@@ -94,6 +94,11 @@ export class CodexAgent implements CliAgent {
       args.push("--model", this.config.model);
     }
 
+    if (this.config.reasoningEffort) {
+      const value = JSON.stringify(this.config.reasoningEffort);
+      args.push("-c", `model_reasoning_effort=${value}`);
+    }
+
     args.push("exec", "-");
 
     if (this.config.bypassApprovals) {

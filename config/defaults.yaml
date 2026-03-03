@@ -1,21 +1,23 @@
 roles:
   planner:
     type: claude
-    model: claude-sonnet-4-20250514
+    model: sonnet
     allowedTools: "Write,Read,Edit,Bash"
     outputFormat: "json"
     sessionPersistence: false
   implementer:
     type: codex
-    model: codex-mini-latest
+    model: gpt-5.2-codex
+    reasoningEffort: high
     bypassApprovals: true
 
 agentPresets:
   claude:
-    model: claude-sonnet-4-20250514
+    model: sonnet
     allowedTools: "Write,Read,Edit,Bash"
     outputFormat: "json"
     sessionPersistence: false
   codex:
-    model: codex-mini-latest
+    model: gpt-5.2-codex
+    reasoningEffort: high
     bypassApprovals: true

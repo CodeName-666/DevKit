@@ -55,6 +55,19 @@ describe("CodexAgent", () => {
     expect(cmd.indexOf("--model")).toBeLessThan(cmd.indexOf("exec"));
   });
 
+  test("getCommandString enthaelt reasoning effort via -c", () => {
+    const agent = new CodexAgent({
+      type: "codex",
+      model: "gpt-5.2-codex",
+      reasoningEffort: "high",
+      bypassApprovals: true
+    });
+
+    expect(agent.getCommandString()).toContain(
+      '-c model_reasoning_effort="high"'
+    );
+  });
+
   test("run mit native runtime ruft codex direkt auf", async () => {
     const agent = new CodexAgent({
       type: "codex",

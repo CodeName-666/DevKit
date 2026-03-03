@@ -67,6 +67,8 @@ export type CodexAgentConfig = AgentConfig & {
   type: "codex";
   /** Optional model override for the CLI. */
   model?: string;
+  /** Optional reasoning effort override for the model. */
+  reasoningEffort?: string;
   /** Whether approval prompts should be bypassed. */
   bypassApprovals: boolean;
 };

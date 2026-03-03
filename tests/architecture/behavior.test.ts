@@ -43,7 +43,8 @@ function isClaudeInvocation(command: string, args: string[]): boolean {
 function isCodexInvocation(command: string, args: string[]): boolean {
   return (
     command === "codex" ||
-    (command === "cmd.exe" && args.some((arg) => arg.includes("codex exec")))
+    (command === "cmd.exe" &&
+      args.some((arg) => arg.includes("codex") && arg.includes("exec")))
   );
 }
 

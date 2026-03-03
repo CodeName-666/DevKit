@@ -67,14 +67,15 @@ describe("runCli", () => {
         roles: {
           planner: {
             type: "claude",
-            model: "claude-sonnet-4-20250514",
+            model: "sonnet",
             allowedTools: "Write,Read,Edit,Bash",
             outputFormat: "json",
             sessionPersistence: false
           },
           implementer: {
             type: "codex",
-            model: "codex-mini-latest",
+            model: "gpt-5.2-codex",
+            reasoningEffort: "high",
             bypassApprovals: true
           }
         }
@@ -105,14 +106,15 @@ describe("runCli", () => {
         roles: {
           planner: {
             type: "claude",
-            model: "claude-sonnet-4-20250514",
+            model: "sonnet",
             allowedTools: "Read,Write",
             outputFormat: "json",
             sessionPersistence: false
           },
           implementer: {
             type: "codex",
-            model: "codex-mini-latest",
+            model: "gpt-5.2-codex",
+            reasoningEffort: "high",
             bypassApprovals: true
           }
         }
