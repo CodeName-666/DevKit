@@ -95,6 +95,7 @@ export type CliMessagesConfig = {
       diff: string;
       batch: string;
       rollback: string;
+      interactive: string;
       help: string;
       version: string;
     };
@@ -105,6 +106,8 @@ export type CliMessagesConfig = {
       implementer: string;
       plannerModel: string;
       implementerModel: string;
+      scope: string;
+      strictScope: string;
     };
   };
   /** User-facing error messages. */
@@ -118,6 +121,7 @@ export type CliMessagesConfig = {
     missingRunId: string;
     missingFeedback: string;
     missingContext: string;
+    missingScope: string;
     missingTemplate: string;
     missingBatchConfig: string;
     unknownOption: string;

@@ -1,3 +1,11 @@
 template: |
   Lies den Entwicklungsplan in {{planPath}} und setze ihn vollstaendig um.
   Halte dich exakt an die Schritte im Plan.
+
+  {{#hasScope}}
+  WICHTIG: Aendere NUR Dateien in folgenden Verzeichnissen:
+  {{#scopePaths}}
+  - {{.}}
+  {{/scopePaths}}
+  Alle anderen Dateien sind tabu.
+  {{/hasScope}}

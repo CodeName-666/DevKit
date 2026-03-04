@@ -15,9 +15,37 @@ function isGlob(value: string): boolean {
 }
 
 function globToRegExp(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  const withGlob = escaped.replace(/\\\*\\\*/g, ".*").replace(/\\\*/g, "[^/]*").replace(/\\\?/g, ".");
-  return new RegExp(`^${withGlob}$`);
+  let expression = "^";
+  for (let index = 0; index < pattern.length; index += 1) {
+    const current = pattern[index];
+    if (!current) continue;
+    const next = pattern[index + 1];
+    const afterNext = pattern[index + 2];
+    if (current === "*" && next === "*") {
+      if (afterNext === "/") {
+        expression += "(?:.*/)?";
+        index += 2;
+        continue;
+      }
+      expression += ".*";
+      index += 1;
+      continue;
+    }
+    if (current === "*") {
+      expression += "[^/]*";
+      continue;
+    }
+    if (current === "?") {
+      expression += ".";
+      continue;
+    }
+    if (/[[\]{}()+.^$|\\]/.test(current)) {
+      expression += `\\${current}`;
+      continue;
+    }
+    expression += current;
+  }
+  return new RegExp(`${expression}$`);
 }
 
 function walkDir(dir: string, files: string[]): void {
@@ -36,7 +64,7 @@ function collectFilesForGlob(pattern: string, cwd: string): string[] {
   const normalized = toPosix(pattern);
   const wildcardIndex = normalized.search(/[*?]/);
   const prefix = wildcardIndex === -1 ? normalized : normalized.slice(0, wildcardIndex);
-  const baseDir = prefix === "" ? "." : dirname(prefix);
+  const baseDir = prefix === "" ? "." : prefix.endsWith("/") ? prefix.slice(0, -1) : dirname(prefix);
   const root = isAbsolute(baseDir) ? baseDir : resolve(cwd, baseDir);
   if (!existsSync(root)) return [];
   const regex = globToRegExp(normalized);

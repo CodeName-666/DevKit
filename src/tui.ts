@@ -1,132 +1,229 @@
 /**
  * @fileoverview Terminal UI for interactive DevKit sessions.
  *
- * Provides a readline-based input loop that executes tasks
- * sequentially without restarting the application.
- *
  * @module tui
  * @packageDocumentation
  */
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import * as readline from "node:readline/promises";
 import { stdin, stdout } from "node:process";
-import { createRequire } from "node:module";
+import { execSync, spawnSync } from "node:child_process";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import { mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
-import { runPipeline, type PipelineResult } from "./pipeline.js";
-import type { TuiMessagesConfig } from "./config/types.js";
+import { getRun, getRunDiff } from "./manifest.js";
+import {
+  runImplementPhase,
+  runPipeline,
+  runPlanPhase,
+  runReviewPhase,
+  type PipelineResult
+} from "./pipeline.js";
 
 const require = createRequire(import.meta.url);
 const { version: VERSION } = require("../package.json") as { version: string };
 
-/**
- * Result of running the TUI session.
- */
-export type TuiResult = {
-  /** Exit code for the process. */
-  code: number;
-};
+export type TuiResult = { code: number };
+type SessionState = { currentRunId?: string; lastPlanPath?: string; history: string[] };
 
-type TaskPromptResult =
-  | { kind: "task"; value: string }
-  | { kind: "skip" }
-  | { kind: "exit" };
-
-/**
- * Checks if input is an exit command.
- */
 function isExitCommand(input: string): boolean {
   const normalized = input.trim().toLowerCase();
   return normalized === "quit" || normalized === "exit";
 }
 
-async function readTask(
-  rl: readline.Interface,
-  prompt: string
-): Promise<TaskPromptResult> {
-  try {
-    const input = await rl.question(prompt);
-    const trimmed = input.trim();
-    if (trimmed === "") {
-      return { kind: "skip" };
-    }
-    if (isExitCommand(trimmed)) {
-      return { kind: "exit" };
-    }
-    return { kind: "task", value: trimmed };
-  } catch {
-    return { kind: "exit" };
-  }
+function formatSessionHistory(history: string[]): string {
+  if (history.length === 0) return "Keine Session-History.\n";
+  return history.map((entry, index) => `${String(index + 1).padStart(2, "0")}: ${entry}`).concat("").join("\n");
 }
 
-function formatRunOutcome(result: PipelineResult, messages: TuiMessagesConfig): string {
-  if (result.success) {
-    return (
-      renderConfigTemplate(messages.runComplete, {
-        runId: result.runId,
-        duration: "~"
-      }) + "\n\n"
-    );
+function formatRunOutcome(result: PipelineResult, messages: ReturnType<typeof getConfig>["messages"]["tui"]): string {
+  if (!result.success) {
+    return renderConfigTemplate(messages.runFailed, { error: result.error ?? "Unbekannter Fehler" }) + "\n\n";
+  }
+  return renderConfigTemplate(messages.runComplete, { runId: result.runId, duration: "~" }) + "\n\n";
+}
+
+function parseCommand(input: string): { command: string; value: string } {
+  const trimmed = input.trim();
+  if (trimmed === "") return { command: "", value: "" };
+  const [command, ...rest] = trimmed.split(/\s+/);
+  const rawValue = rest.join(" ").trim();
+  if (!command) return { command: "", value: "" };
+  const quoted =
+    (rawValue.startsWith("\"") && rawValue.endsWith("\"")) ||
+    (rawValue.startsWith("'") && rawValue.endsWith("'"));
+  return { command: command.toLowerCase(), value: quoted ? rawValue.slice(1, -1) : rawValue };
+}
+
+function printHelp(): void {
+  const lines = [
+    "Commands:",
+    "  plan \"<task>\"       Nur Plan erstellen",
+    "  implement [run-id]    Plan umsetzen (ohne run-id: letzter Run)",
+    "  review [run-id]       Review fuer Run ausfuehren",
+    "  show [run-id]         Planinhalt anzeigen",
+    "  edit [run-id]         Plan im $EDITOR oeffnen",
+    "  status                git status --short",
+    "  diff [run-id]         git diff (oder Run-Diff)",
+    "  history               Run-Historie anzeigen",
+    "  help                  Hilfe anzeigen",
+    "  exit                  Session beenden",
+    "",
+    "Hinweis: Unbekannte Eingaben werden als direkte Aufgabe via 'run' ausgefuehrt.",
+    ""
+  ];
+  stdout.write(lines.join("\n"));
+}
+
+function resolveSessionRunId(value: string, state: SessionState): string | null {
+  if (value !== "") return value;
+  return state.currentRunId ?? null;
+}
+
+async function executeInteractiveCommand(
+  commandLine: string,
+  state: SessionState,
+  config: ReturnType<typeof mergeConfig>,
+  messages: ReturnType<typeof getConfig>["messages"]["tui"]
+): Promise<boolean> {
+  const { command, value } = parseCommand(commandLine);
+  if (command === "") return true;
+  if (command === "help") {
+    printHelp();
+    return true;
+  }
+  if (command === "history") {
+    stdout.write(formatSessionHistory(state.history));
+    return true;
+  }
+  if (command === "status") {
+    const statusOutput = execSync("git status --short", { cwd: process.cwd(), encoding: "utf8" });
+    stdout.write(statusOutput || "Working tree clean\n");
+    return true;
+  }
+  if (command === "plan") {
+    if (value === "") {
+      stdout.write("Fehlender Task. Nutzung: plan \"<task>\"\n\n");
+      return true;
+    }
+    const result = await runPlanPhase({ task: value, cwd: process.cwd(), config, onStatus: (msg) => stdout.write(`${msg}\n`) });
+    if (result.success) {
+      state.currentRunId = result.runId;
+      state.lastPlanPath = result.planPath;
+    }
+    stdout.write(formatRunOutcome(result, messages));
+    return true;
+  }
+  if (command === "implement") {
+    const runId = resolveSessionRunId(value, state);
+    if (!runId) {
+      stdout.write("Keine Run-ID vorhanden. Erst 'plan' ausfuehren oder run-id angeben.\n\n");
+      return true;
+    }
+    const result = await runImplementPhase({ runId, cwd: process.cwd(), config, onStatus: (msg) => stdout.write(`${msg}\n`) });
+    if (result.success) {
+      state.currentRunId = result.runId;
+      state.lastPlanPath = result.planPath;
+    }
+    stdout.write(formatRunOutcome(result, messages));
+    return true;
+  }
+  if (command === "review") {
+    const runId = resolveSessionRunId(value, state);
+    if (!runId) {
+      stdout.write("Keine Run-ID vorhanden. Erst 'plan'/'implement' ausfuehren oder run-id angeben.\n\n");
+      return true;
+    }
+    const result = await runReviewPhase({ runId, cwd: process.cwd(), config, onStatus: (msg) => stdout.write(`${msg}\n`) });
+    if (!result.success) {
+      stdout.write("Review fehlgeschlagen.\n\n");
+      return true;
+    }
+    const details = result.criteria.length > 0 ? result.criteria.map((entry) => `${entry.status}: ${entry.name}${entry.details ? ` - ${entry.details}` : ""}`) : [result.passed ? "pass" : "fail"];
+    stdout.write([result.passed ? "Review: pass" : "Review: fail", ...details, ""].join("\n"));
+    return true;
+  }
+  if (command === "show" || command === "edit" || command === "diff") {
+    const runId = resolveSessionRunId(value, state);
+    if (!runId) {
+      stdout.write("Keine Run-ID vorhanden. Erst 'plan' ausfuehren oder run-id angeben.\n\n");
+      return true;
+    }
+    const run = getRun(runId);
+    if (!run) {
+      stdout.write(`Ungueltige Run-ID: ${runId}\n\n`);
+      return true;
+    }
+    if (command === "show") {
+      const planPath = run.planPath;
+      const planContent = existsSync(planPath) ? readFileSync(planPath, "utf8") : "<keine plan.md gefunden>";
+      stdout.write([`Run-ID: ${run.runId}`, `Task: ${run.task}`, `Status: ${run.status}`, `Plan: ${planPath}`, "", planContent, ""].join("\n"));
+      return true;
+    }
+    if (command === "edit") {
+      const editor = process.env.EDITOR || (process.platform === "win32" ? "notepad" : "vi");
+      spawnSync(editor, [run.planPath], { stdio: "inherit", shell: process.platform === "win32" });
+      return true;
+    }
+    const diff = await getRunDiff(run);
+    if (diff.exitCode !== 0) {
+      stdout.write(`${diff.stderr || "Diff konnte nicht erzeugt werden."}\n`);
+      return true;
+    }
+    stdout.write(`${diff.stdout}\n`);
+    return true;
   }
 
-  return (
-    renderConfigTemplate(messages.runFailed, {
-      error: result.error ?? "Unbekannter Fehler"
-    }) + "\n\n"
-  );
+  const result = await runPipeline(commandLine, process.cwd(), config, (message) => stdout.write(`${message}\n`));
+  if (result.success) {
+    state.currentRunId = result.runId;
+    state.lastPlanPath = result.planPath;
+  }
+  stdout.write(formatRunOutcome(result, messages));
+  return true;
 }
 
 async function runLoop(
   rl: readline.Interface,
-  messages: TuiMessagesConfig,
+  messages: ReturnType<typeof getConfig>["messages"]["tui"],
   config: ReturnType<typeof mergeConfig>
 ): Promise<void> {
-  let currentAbortController: AbortController | null = null;
+  const state: SessionState = { history: [] };
+  let running = false;
 
   rl.on("SIGINT", () => {
-    if (currentAbortController) {
-      currentAbortController.abort();
-      stdout.write("\n");
+    if (running) {
+      stdout.write("\nAbbruch angefordert. Warte auf Abschluss des aktuellen Schritts...\n");
       return;
     }
     rl.close();
   });
 
+  printHelp();
   while (true) {
-    const next = await readTask(rl, messages.prompt);
-    if (next.kind === "exit") {
+    let input = "";
+    try {
+      input = await rl.question(messages.prompt);
+    } catch {
       break;
     }
-    if (next.kind === "skip") {
-      continue;
-    }
-
-    currentAbortController = new AbortController();
-
+    const trimmed = input.trim();
+    if (trimmed === "") continue;
+    if (isExitCommand(trimmed)) break;
+    state.history.push(trimmed);
+    running = true;
     try {
-      const result = await runPipeline(
-        next.value,
-        process.cwd(),
-        config,
-        (message) => {
-          stdout.write(`${message}\n`);
-        }
-      );
-      stdout.write(formatRunOutcome(result, messages));
+      const keepRunning = await executeInteractiveCommand(trimmed, state, config, messages);
+      if (!keepRunning) break;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unbekannter Fehler";
       stdout.write(`${messages.errorPrefix}${message}\n\n`);
     } finally {
-      currentAbortController = null;
+      running = false;
     }
   }
 }
 
-/**
- * Runs the interactive TUI loop.
- *
- * @param overrides - Optional pipeline configuration overrides.
- * @returns Exit code when the TUI terminates.
- */
 export async function runTui(
   overrides: PipelineConfigOverrides = {}
 ): Promise<TuiResult> {
@@ -145,6 +242,5 @@ export async function runTui(
 
   rl.close();
   stdout.write(`\n${messages.goodbye}\n`);
-
   return { code: 0 };
 }

@@ -12,6 +12,7 @@ cli:
       diff: "diff <run-id>       Git-Diff des Runs anzeigen"
       batch: "batch <config.yaml> Batch-Tasks ausfuehren"
       rollback: "rollback <run-id>  Zu Pre-Run-Commit zuruecksetzen"
+      interactive: "interactive         Interaktiven REPL-Modus starten"
       help: "help                Show this help"
       version: "version             Show CLI version"
     options:
@@ -21,6 +22,8 @@ cli:
       implementer: "--implementer <agent> Agent fuer Implementierung (claude|codex)"
       plannerModel: "--planner-model <model>  Modell fuer Planner"
       implementerModel: "--implementer-model <model>  Modell fuer Implementer"
+      scope: "--scope <pfad>      Nur diese Pfade duerfen geaendert werden"
+      strictScope: "--strict-scope     Bei Scope-Verletzung Run abbrechen"
   errors:
     missingTask: "Aufgabe fehlt. Nutzung: devkit run \"<aufgabe>\"."
     missingTools: "Fehlender Wert fuer --tools."
@@ -31,6 +34,7 @@ cli:
     missingRunId: "Run-ID fehlt."
     missingFeedback: "Fehlender Wert fuer --feedback."
     missingContext: "Fehlender Wert fuer --context."
+    missingScope: "Fehlender Wert fuer --scope."
     missingTemplate: "Fehlender Wert fuer --template."
     missingBatchConfig: "Fehlender Pfad fuer batch."
     unknownOption: "Unbekannte Option: {{option}}"

@@ -9,8 +9,8 @@ import { createAgentConfig, mergeConfig, type PipelineConfigOverrides } from "./
 import { getRun, getRunDiff, hasUncommittedChanges, loadManifest, resetToCommit, type RunEntry } from "./manifest.js";
 import { runImplementPhase, runPipeline, runPlanPhase, runReplanPhase } from "./pipeline.js";
 export type CliResult = { code: number; stdout: string; stderr: string };
-type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; dryRun?: boolean; context: string[]; template?: string; error?: string };
-type ParsedRunIdArgs = { runId: string; feedback?: string; error?: string };
+type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?: boolean; autoFix?: boolean; dryRun?: boolean; context: string[]; template?: string; scopePaths?: string[]; strictScope?: boolean; error?: string };
+type ParsedRunIdArgs = { runId: string; feedback?: string; scopePaths?: string[]; strictScope?: boolean; error?: string };
 
 const require = createRequire(import.meta.url);
 const { version: VERSION } = require("../package.json") as { version: string };
@@ -25,28 +25,32 @@ function parseRunArgs(args: string[]): ParsedRunArgs {
   const taskParts: string[] = [];
   const overrides: PipelineConfigOverrides = {};
   const errors = getConfig().messages.cli.errors;
-  let review = false; let autoFix = false; let dryRun = false; const context: string[] = []; let template: string | undefined;
+  let review = false; let autoFix = false; let dryRun = false; let strictScope = false; const context: string[] = []; const scopePaths: string[] = []; let template: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const current = args[i];
     if (!current) continue;
     if (current === "--review") { review = true; continue; }
     if (current === "--auto-fix") { autoFix = true; continue; }
     if (current === "--dry-run") { dryRun = true; continue; }
+    if (current === "--strict-scope") { strictScope = true; continue; }
     if (current === "--context") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingContext }; context.push(value); i += 1; continue; }
+    if (current === "--scope") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, scopePaths, strictScope, error: errors.missingScope }; scopePaths.push(value); i += 1; continue; }
     if (current === "--template") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingTemplate }; template = value; i += 1; continue; }
     if (current === "--tools") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingTools }; overrides.roles = { ...(overrides.roles ?? {}), planner: { ...(overrides.roles?.planner ?? {}), allowedTools: value } }; i += 1; continue; }
     if (current === "--planner") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingPlanner }; if (!isAgentType(value)) return { task: "", overrides, context, error: formatMessage(errors.unknownOption, { option: `${current} ${value}` }) }; overrides.roles = { ...(overrides.roles ?? {}), planner: createAgentConfig(value) }; i += 1; continue; }
     if (current === "--planner-model") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingPlannerModel }; overrides.roles = { ...(overrides.roles ?? {}), planner: { ...(overrides.roles?.planner ?? {}), model: value } }; i += 1; continue; }
     if (current === "--implementer") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingImplementer }; if (!isAgentType(value)) return { task: "", overrides, context, error: formatMessage(errors.unknownOption, { option: `${current} ${value}` }) }; overrides.roles = { ...(overrides.roles ?? {}), implementer: createAgentConfig(value) }; i += 1; continue; }
     if (current === "--implementer-model") { const value = args[i + 1]; if (!value) return { task: "", overrides, context, error: errors.missingImplementerModel }; overrides.roles = { ...(overrides.roles ?? {}), implementer: { ...(overrides.roles?.implementer ?? {}), model: value } }; i += 1; continue; }
-    if (current.startsWith("--")) return { task: "", overrides, context, error: formatMessage(errors.unknownOption, { option: current }) };
+    if (current.startsWith("--")) return { task: "", overrides, context, scopePaths, strictScope, error: formatMessage(errors.unknownOption, { option: current }) };
     taskParts.push(current);
   }
-  return { task: taskParts.join(" ").trim(), overrides, review, autoFix, dryRun, context, template };
+  const parsed: ParsedRunArgs = { task: taskParts.join(" ").trim(), overrides, review, autoFix, dryRun, context, scopePaths, strictScope };
+  if (template !== undefined) parsed.template = template;
+  return parsed;
 }
-function parseRunIdArgs(args: string[], allowFeedback: boolean): ParsedRunIdArgs {
+function parseRunIdArgs(args: string[], allowFeedback: boolean, allowScope = false): ParsedRunIdArgs {
   const errors = getConfig().messages.cli.errors;
-  let runId = ""; let feedback: string | undefined;
+  let runId = ""; let feedback: string | undefined; let strictScope = false; const scopePaths: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const current = args[i];
     if (!current) continue;
@@ -54,6 +58,17 @@ function parseRunIdArgs(args: string[], allowFeedback: boolean): ParsedRunIdArgs
       const value = args[i + 1];
       if (!value) return { runId: "", error: errors.missingFeedback };
       feedback = value;
+      i += 1;
+      continue;
+    }
+    if (current === "--strict-scope" && allowScope) {
+      strictScope = true;
+      continue;
+    }
+    if (current === "--scope" && allowScope) {
+      const value = args[i + 1];
+      if (!value) return { runId: "", scopePaths, strictScope, error: errors.missingScope };
+      scopePaths.push(value);
       i += 1;
       continue;
     }
@@ -66,11 +81,17 @@ function parseRunIdArgs(args: string[], allowFeedback: boolean): ParsedRunIdArgs
     runId = current;
   }
   if (runId === "") return { runId: "", error: errors.missingRunId };
-  return { runId, feedback };
+  const parsed: ParsedRunIdArgs = { runId };
+  if (feedback !== undefined) parsed.feedback = feedback;
+  if (allowScope) {
+    parsed.scopePaths = scopePaths;
+    parsed.strictScope = strictScope;
+  }
+  return parsed;
 }
 function usageText(): string {
   const usage = getConfig().messages.cli.usage;
-  return [usage.header, "", "Commands:", `  ${usage.commands.run}`, `  ${usage.commands.plan}`, `  ${usage.commands.implement}`, `  ${usage.commands.replan}`, `  ${usage.commands.history}`, `  ${usage.commands.show}`, `  ${usage.commands.retry}`, `  ${usage.commands.diff}`, `  ${usage.commands.batch}`, `  ${usage.commands.rollback}`, `  ${usage.commands.help}`, `  ${usage.commands.version}`, "", usage.options.header, `  ${usage.options.tools}`, `  ${usage.options.planner}`, `  ${usage.options.implementer}`, `  ${usage.options.plannerModel}`, `  ${usage.options.implementerModel}`].join("\n");
+  return [usage.header, "", "Commands:", `  ${usage.commands.run}`, `  ${usage.commands.plan}`, `  ${usage.commands.implement}`, `  ${usage.commands.replan}`, `  ${usage.commands.history}`, `  ${usage.commands.show}`, `  ${usage.commands.retry}`, `  ${usage.commands.diff}`, `  ${usage.commands.batch}`, `  ${usage.commands.rollback}`, `  ${usage.commands.interactive}`, `  ${usage.commands.help}`, `  ${usage.commands.version}`, "", usage.options.header, `  ${usage.options.tools}`, `  ${usage.options.planner}`, `  ${usage.options.implementer}`, `  ${usage.options.plannerModel}`, `  ${usage.options.implementerModel}`, `  ${usage.options.scope}`, `  ${usage.options.strictScope}`].join("\n");
 }
 function formatDate(value: string): string { const date = new Date(value); if (Number.isNaN(date.getTime())) return value; const pad = (num: number) => String(num).padStart(2, "0"); return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`; }
 function formatHistory(runs: RunEntry[]): string {
@@ -93,6 +114,11 @@ export async function runCli(args: string[]): Promise<CliResult> {
   if (command === "version" || command === "--version" || command === "-v") {
     return { code: 0, stdout: `${VERSION}\n`, stderr: "" };
   }
+  if (command === "interactive") {
+    const { runTui } = await import("./tui.js");
+    const result = await runTui();
+    return { code: result.code, stdout: "", stderr: "" };
+  }
   if (command === "run" || command === "plan") {
     const cliErrors = getConfig().messages.cli.errors, cliSuccess = getConfig().messages.cli.success;
     const parsed = parseRunArgs(rest);
@@ -114,15 +140,15 @@ export async function runCli(args: string[]): Promise<CliResult> {
             process.cwd(),
             config,
             (message) => process.stderr.write(`${message}\n`),
-            { review: parsed.review || parsed.autoFix, autoFix: parsed.autoFix, dryRun: parsed.dryRun, contextPaths: parsed.context, template }
+            { review: Boolean(parsed.review || parsed.autoFix), autoFix: Boolean(parsed.autoFix), dryRun: Boolean(parsed.dryRun), contextPaths: parsed.context, ...(template ? { template } : {}), scopePaths: parsed.scopePaths ?? [], strictScope: parsed.strictScope ?? false }
           )
         : await runPlanPhase({
             task,
             cwd: process.cwd(),
             config,
             contextPaths: parsed.context,
-            template,
-            dryRun: parsed.dryRun,
+            ...(template ? { template } : {}),
+            ...(parsed.dryRun ? { dryRun: true } : {}),
             onStatus: (message) => process.stderr.write(`${message}\n`)
           });
     if (!pipelineResult.success) {
@@ -135,12 +161,12 @@ export async function runCli(args: string[]): Promise<CliResult> {
   }
   if (command === "implement") {
     const cliErrors = getConfig().messages.cli.errors, cliSuccess = getConfig().messages.cli.success;
-    const parsed = parseRunIdArgs(rest, false);
+    const parsed = parseRunIdArgs(rest, false, true);
     if (parsed.error) return { code: 1, stdout: "", stderr: `${parsed.error}\n` };
     const runPaths = resolveRunPaths(parsed.runId);
     if (!existsSync(runPaths.planPath)) return { code: 1, stdout: "", stderr: `${cliErrors.unknownRunId}\n` };
     const config = mergeConfig({});
-    const pipelineResult = await runImplementPhase({ runId: parsed.runId, cwd: process.cwd(), config, onStatus: (message) => process.stderr.write(`${message}\n`) });
+    const pipelineResult = await runImplementPhase({ runId: parsed.runId, cwd: process.cwd(), config, scopePaths: parsed.scopePaths ?? [], strictScope: parsed.strictScope ?? false, onStatus: (message) => process.stderr.write(`${message}\n`) });
     if (!pipelineResult.success) {
       return { code: 1, stdout: "", stderr: `${pipelineResult.error ?? cliErrors.pipelineFailed}\n` };
     }
@@ -153,7 +179,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
     const runPaths = resolveRunPaths(parsed.runId);
     if (!existsSync(runPaths.planPath)) return { code: 1, stdout: "", stderr: `${cliErrors.unknownRunId}\n` };
     const config = mergeConfig({});
-    const pipelineResult = await runReplanPhase({ runId: parsed.runId, feedback: parsed.feedback, cwd: process.cwd(), config, onStatus: (message) => process.stderr.write(`${message}\n`) });
+    const pipelineResult = await runReplanPhase({ runId: parsed.runId, cwd: process.cwd(), config, ...(parsed.feedback ? { feedback: parsed.feedback } : {}), onStatus: (message) => process.stderr.write(`${message}\n`) });
     if (!pipelineResult.success) {
       return { code: 1, stdout: "", stderr: `${pipelineResult.error ?? cliErrors.pipelineFailed}\n` };
     }

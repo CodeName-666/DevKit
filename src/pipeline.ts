@@ -4,6 +4,8 @@
  * @module pipeline
  * @packageDocumentation
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import type { PipelineConfig, PlanTemplate } from "./config/types.js";
 import { saveRun } from "./manifest.js";
@@ -49,6 +51,8 @@ export type PipelineRunOptions = {
   contextPaths?: string[];
   template?: PlanTemplate;
   dryRun?: boolean;
+  scopePaths?: string[];
+  strictScope?: boolean;
 };
 
 function formatReviewSummary(result: ReviewResult): string {
@@ -71,15 +75,17 @@ export async function runPipeline(
     return runPlanPhase({ task, cwd, config, contextPaths: options.contextPaths, template: options.template, dryRun: true, onStatus });
   }
   const startedAt = new Date().toISOString();
-  const gitBefore = await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd });
-  const gitCommitBefore = gitBefore.exitCode === 0 ? gitBefore.stdout.trim() : "";
+  const hasGitRepo = existsSync(join(cwd, ".git"));
+  const gitBefore = hasGitRepo ? await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd }) : null;
+  const gitCommitBefore = gitBefore?.exitCode === 0 ? gitBefore.stdout.trim() : "";
   let pipelineResult = await runPlanPhase({ task, cwd, config, contextPaths: options.contextPaths, template: options.template, onStatus });
   if (pipelineResult.success) {
     const maxAttempts = options.review && options.autoFix ? 3 : 1;
-    let implementResult = await runImplementPhase({ runId: pipelineResult.runId, cwd, config, onStatus });
+    let implementResult = await runImplementPhase({ runId: pipelineResult.runId, cwd, config, scopePaths: options.scopePaths, strictScope: options.strictScope, onStatus });
     pipelineResult = implementResult;
     if (implementResult.success) {
-      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      let attempt = 0;
+      while (attempt < maxAttempts) {
         if (!options.review) break;
         const reviewResult = await runReviewPhase({
           runId: pipelineResult.runId,
@@ -96,7 +102,8 @@ export async function runPipeline(
           pipelineResult = { success: false, runId: pipelineResult.runId, planPath: implementResult.planPath, error: `Review fehlgeschlagen: ${failedText}` };
           break;
         }
-        implementResult = await runImplementPhase({ runId: pipelineResult.runId, cwd, config, onStatus });
+        attempt += 1;
+        implementResult = await runImplementPhase({ runId: pipelineResult.runId, cwd, config, scopePaths: options.scopePaths, strictScope: options.strictScope, onStatus });
         pipelineResult = implementResult;
         if (!implementResult.success) break;
       }
@@ -106,8 +113,8 @@ export async function runPipeline(
     }
   }
   const completedAt = new Date().toISOString();
-  const gitAfter = await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd });
-  const gitCommitAfter = gitAfter.exitCode === 0 ? gitAfter.stdout.trim() : undefined;
+  const gitAfter = hasGitRepo ? await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd }) : null;
+  const gitCommitAfter = gitAfter?.exitCode === 0 ? gitAfter.stdout.trim() : undefined;
   saveRun({
     runId: pipelineResult.runId,
     task,
@@ -116,7 +123,7 @@ export async function runPipeline(
     completedAt,
     planPath: pipelineResult.planPath,
     gitCommitBefore,
-    gitCommitAfter
+    ...(gitCommitAfter ? { gitCommitAfter } : {})
   });
   return pipelineResult;
 }

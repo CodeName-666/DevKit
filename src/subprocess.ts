@@ -70,15 +70,29 @@ export function runSubprocess(
     let settled = false;
     let stdout = "";
     let stderr = "";
+    let cancelRequested = false;
 
     const settle = (result: SubprocessResult): void => {
       if (settled) {
         return;
       }
-
+      process.removeListener("SIGINT", onSigint);
       settled = true;
       resolve(result);
     };
+    const onSigint = (): void => {
+      if (cancelRequested || settled) {
+        return;
+      }
+      cancelRequested = true;
+      child.kill("SIGINT");
+      setTimeout(() => {
+        if (!settled) {
+          child.kill("SIGTERM");
+        }
+      }, 250);
+    };
+    process.on("SIGINT", onSigint);
 
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
@@ -110,9 +124,9 @@ export function runSubprocess(
 
     child.on("close", (code) => {
       settle({
-        exitCode: code ?? 1,
+        exitCode: cancelRequested ? 130 : code ?? 1,
         stdout,
-        stderr
+        stderr: cancelRequested ? ensureTrailingNewline(`${stderr}aborted by SIGINT`) : stderr
       });
     });
   });

@@ -1,30 +1,27 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createAgent } from "./agents/index.js";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
-import type { PipelineConfig, PlanTemplate } from "./config/types.js";
 import { resolveContext, type ContextFile } from "./context.js";
 import { createRunDir, formatTimestampId, resolveRunDir } from "./runDir.js";
 import { runSubprocess, type SubprocessResult } from "./subprocess.js";
 
+type RoleConfig = ReturnType<typeof getConfig>["defaults"]["roles"];
+type PipelineConfig = { roles: RoleConfig };
+type PlanTemplate = { name: string; sections: string[]; criteria: string[] };
 export type PipelineResult = { success: boolean; runId: string; planPath: string; error?: string };
 export type PlanResult = PipelineResult;
-export type ImplementResult = PipelineResult;
+export type ImplementResult = PipelineResult & { changedFiles?: string[]; scopeViolations?: string[] };
 export type ReplanResult = PipelineResult;
-export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig; contextPaths?: string[]; template?: PlanTemplate; dryRun?: boolean; onStatus?: (msg: string) => void };
-export type ImplementOptions = { runId: string; cwd: string; config?: PipelineConfig; onStatus?: (msg: string) => void };
-export type ReplanOptions = { runId: string; cwd: string; config?: PipelineConfig; feedback?: string; onStatus?: (msg: string) => void };
+export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig | undefined; contextPaths?: string[] | undefined; template?: PlanTemplate | undefined; dryRun?: boolean | undefined; onStatus?: ((msg: string) => void) | undefined };
+export type ImplementOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; scopePaths?: string[] | undefined; strictScope?: boolean | undefined; onStatus?: ((msg: string) => void) | undefined };
+export type ReplanOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; feedback?: string | undefined; onStatus?: ((msg: string) => void) | undefined };
 export type ReviewResult = { success: boolean; passed: boolean; criteria: Array<{ name: string; status: "pass" | "fail"; details: string }> };
-export type ReviewOptions = { runId: string; cwd: string; config?: PipelineConfig; criteria?: string[]; onStatus?: (msg: string) => void };
+export type ReviewOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; criteria?: string[] | undefined; onStatus?: ((msg: string) => void) | undefined };
 export type CliRuntime = "native" | "windows-cmd";
 
 function resolveCliRuntime(): CliRuntime {
-  return (
-    process.platform === "win32" ||
-    (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME))
-  )
-    ? "windows-cmd"
-    : "native";
+  return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native";
 }
 
 function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
@@ -32,11 +29,9 @@ function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
   if (/^[A-Za-z]:[\\/]/.test(filePath)) return filePath;
   const mappedPath = /^\/mnt\/([A-Za-z])\/(.*)$/.exec(filePath);
   if (!mappedPath) return filePath;
-  const [, driveMatch, restMatch] = mappedPath;
-  if (!driveMatch || restMatch === undefined) return filePath;
-  const drive = driveMatch.toUpperCase();
-  const rest = restMatch.replace(/\//g, "\\");
-  return `${drive}:\\${rest}`;
+  const [, drive, rest] = mappedPath;
+  if (!drive || rest === undefined) return filePath;
+  return `${drive.toUpperCase()}:\\${rest.replace(/\//g, "\\")}`;
 }
 
 function formatStepError(agent: string, result: SubprocessResult): string {
@@ -45,10 +40,7 @@ function formatStepError(agent: string, result: SubprocessResult): string {
   return renderConfigTemplate(errors.stepFailed, { agent, exitCode: result.exitCode, details });
 }
 
-function formatDuration(ms: number): string {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  return `${seconds}s`;
-}
+function formatDuration(ms: number): string { return `${Math.max(1, Math.round(ms / 1000))}s`; }
 
 function firstStatusLine(result: SubprocessResult): string {
   const noOutput = getConfig().messages.pipeline.errors.noOutput;
@@ -68,58 +60,56 @@ function emitLiveAgentOutput(
   onStatus?: (msg: string) => void
 ): void {
   if (!onStatus) return;
-  const lines = chunk
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
+  const lines = chunk.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
   lines.forEach((line) => onStatus(`[${agent} ${stream}] ${line}`));
 }
 
 async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
   if (!existsSync(join(cwd, ".git"))) return null;
-  const result = await runSubprocess({
-    command: "git",
-    args: ["status", "--porcelain", "--untracked-files=all"],
-    cwd
-  });
+  const result = await runSubprocess({ command: "git", args: ["status", "--porcelain", "--untracked-files=all"], cwd });
   if (result.exitCode !== 0) return null;
   return result.stdout;
 }
 
-function buildPlanPrompt(task: string, planPath: string, sections?: string[], contextFiles?: ContextFile[]): string {
-  const planConfig = getConfig().prompts.plan;
-  const resolvedSections = sections ?? planConfig.defaultSections ?? [];
-  const files = contextFiles ?? [];
-  return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections, hasContext: files.length > 0, contextFiles: files });
+function extractChangedFiles(status: string | null): string[] {
+  if (!status) return [];
+  return status.split(/\r?\n/).filter(Boolean).map((line) => {
+    const entry = line.slice(3).trim();
+    const parts = entry.split(" -> ");
+    return parts[parts.length - 1] ?? entry;
+  });
+}
+function findScopeViolations(changedFiles: string[], scopePaths: string[], cwd: string): string[] {
+  if (scopePaths.length === 0) return [];
+  const scopes = scopePaths.map((scope) => resolve(cwd, scope).replace(/\\/g, "/"));
+  return changedFiles.filter((file) => {
+    const absoluteFile = resolve(cwd, file).replace(/\\/g, "/");
+    return !scopes.some((scope) => absoluteFile === scope || absoluteFile.startsWith(`${scope}/`));
+  });
+}
+function formatScopeViolation(violations: string[]): string {
+  if (violations.length === 0) return "";
+  const preview = violations.slice(0, 5).join(", ");
+  const suffix = violations.length > 5 ? ` (+${violations.length - 5} weitere)` : "";
+  return `Scope-Verletzung: ${preview}${suffix}`;
 }
 
-function buildImplPrompt(planPath: string): string {
-  return renderConfigTemplate(getConfig().prompts.impl.template, { planPath });
+function buildPlanPrompt(task: string, planPath: string, sections?: string[], contextFiles?: ContextFile[]): string { const planConfig = getConfig().prompts.plan; const resolvedSections = sections ?? planConfig.defaultSections ?? []; const files = contextFiles ?? []; return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections, hasContext: files.length > 0, contextFiles: files }); }
+
+function buildImplPrompt(planPath: string, scopePaths?: string[]): string {
+  const scopes = scopePaths ?? [];
+  return renderConfigTemplate(getConfig().prompts.impl.template, { planPath, hasScope: scopes.length > 0, scopePaths: scopes });
 }
 function buildReviewPrompt(planPath: string, diffOutput: string, criteria: string[]): string {
   return renderConfigTemplate(getConfig().prompts.review.template, { planPath, diffOutput, criteria });
 }
-function emitDryRun(prompt: string, config: PipelineConfig, command: string): void {
-  process.stdout.write("=== PLANNER PROMPT ===\n");
-  process.stdout.write(`${prompt}\n`);
-  process.stdout.write("=== CONFIG ===\n");
-  process.stdout.write(`${JSON.stringify(config, null, 2)}\n`);
-  process.stdout.write("=== AGENT COMMAND ===\n");
-  process.stdout.write(`${command}\n`);
-}
+function emitDryRun(prompt: string, config: PipelineConfig, command: string): void { process.stdout.write("=== PLANNER PROMPT ===\n"); process.stdout.write(`${prompt}\n`); process.stdout.write("=== CONFIG ===\n"); process.stdout.write(`${JSON.stringify(config, null, 2)}\n`); process.stdout.write("=== AGENT COMMAND ===\n"); process.stdout.write(`${command}\n`); }
 
 function parseReviewOutput(output: string, criteria: string[]): { passed: boolean; criteria: ReviewResult["criteria"] } {
   const statusMatch = /status:\s*(pass|fail)/i.exec(output);
   const passed = statusMatch?.[1]?.toLowerCase() === "pass";
   const lines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  return {
-    passed,
-    criteria: criteria.map((criterion) => {
-      const line = lines.find((entry) => entry.toLowerCase().includes(criterion.toLowerCase()));
-      const status = line && /fail/i.test(line) ? "fail" : line && /pass/i.test(line) ? "pass" : passed ? "pass" : "fail";
-      return { name: criterion, status, details: line ?? "" };
-    })
-  };
+  return { passed, criteria: criteria.map((criterion) => { const line = lines.find((entry) => entry.toLowerCase().includes(criterion.toLowerCase())); const status = line && /fail/i.test(line) ? "fail" : line && /pass/i.test(line) ? "pass" : passed ? "pass" : "fail"; return { name: criterion, status, details: line ?? "" }; }) };
 }
 export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
   const { status, errors } = getConfig().messages.pipeline;
@@ -184,7 +174,7 @@ export async function runImplementPhase(options: ImplementOptions): Promise<Impl
     const implementer = createAgent(resolvedConfig.roles.implementer);
     const implementerRuntime = resolveCliRuntime();
     const implementerPlanPath = adaptPathForRuntime(runDir.planPath, implementerRuntime);
-    const implPrompt = buildImplPrompt(implementerPlanPath);
+    const implPrompt = buildImplPrompt(implementerPlanPath, options.scopePaths);
     options.onStatus?.(renderConfigTemplate(status.step2, { agent: implementer.type }));
     const gitStatusBefore = await readGitStatusSnapshot(options.cwd);
     const implementerStart = Date.now();
@@ -207,8 +197,18 @@ export async function runImplementPhase(options: ImplementOptions): Promise<Impl
       options.onStatus?.(renderConfigTemplate(status.implementerNoChanges, { agent: implementer.type, duration: implementerDuration }));
       return { success: false, runId: runDir.id, planPath: runDir.planPath, error: renderConfigTemplate(errors.implementerNoChanges, { agent: implementer.type, implementerStdoutPath: runDir.implementerStdoutPath, implementerStderrPath: runDir.implementerStderrPath }) };
     }
+    const beforeFiles = new Set(extractChangedFiles(gitStatusBefore));
+    const changedFiles = extractChangedFiles(gitStatusAfter).filter((file) => !beforeFiles.has(file));
+    const scopeViolations = findScopeViolations(changedFiles, options.scopePaths ?? [], options.cwd);
+    if (scopeViolations.length > 0) {
+      const message = formatScopeViolation(scopeViolations);
+      options.onStatus?.(`[devkit] ${message}`);
+      if (options.strictScope) {
+        return { success: false, runId: runDir.id, planPath: runDir.planPath, changedFiles, scopeViolations, error: message };
+      }
+    }
     options.onStatus?.(renderConfigTemplate(status.implementerComplete, { agent: implementer.type, duration: implementerDuration }));
-    return { success: true, runId: runDir.id, planPath: runDir.planPath };
+    return { success: true, runId: runDir.id, planPath: runDir.planPath, changedFiles, ...(scopeViolations.length > 0 ? { scopeViolations } : {}) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unbekannter Fehler";
     options.onStatus?.(renderConfigTemplate(errors.pipelineAbortedStatus, { message }));
