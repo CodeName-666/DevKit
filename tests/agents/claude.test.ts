@@ -5,10 +5,10 @@
  * - Command string composition for flags
  * - Native vs Windows command execution paths
  *
- * @see {@link ../../src/agents/claude.js} for implementation
+ * @see {@link ../../src/agents/index.js} for implementation
  */
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { ClaudeAgent } from "../../src/agents/claude.js";
+import { ClaudeAgent } from "../../src/agents/index.js";
 import { runSubprocess } from "../../src/subprocess.js";
 
 vi.mock("../../src/subprocess.js", () => ({

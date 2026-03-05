@@ -9,8 +9,7 @@
  * @see {@link ../src/config/loader.js} for implementation
  */
 import { beforeEach, describe, expect, test } from "vitest";
-import { loadConfig, loadYamlFile } from "../src/config/loader.js";
-import { clearConfigCache } from "../src/config/runtime.js";
+import { clearConfigCache, loadConfig, loadYamlFile } from "../src/config/loader.js";
 import type { PromptTemplateConfig } from "../src/config/types.js";
 
 describe("config loader", () => {

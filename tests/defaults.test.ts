@@ -14,7 +14,7 @@ describe("defaults", () => {
   test("DEFAULTS hat erwartete Werte", () => {
     expect(DEFAULTS.roles.planner).toMatchObject({
       type: "claude",
-      model: "sonnet",
+      model: "opus",
       allowedTools: "Write,Read,Edit,Bash"
     });
     expect(DEFAULTS.roles.implementer).toMatchObject({

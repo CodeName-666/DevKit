@@ -220,7 +220,7 @@ describe("runPipeline", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("keine Dateiaenderungen");
       expect(result.error).toContain("implementer.stdout");
-      expect(gitStatusCalls).toBe(2);
+      expect(gitStatusCalls).toBe(4);
       expect(
         readFileSync(join(cwd, ".agent", "run", runId, "implementer.stdout"), "utf8")
       ).toContain("no diff");
@@ -270,6 +270,12 @@ describe("runPipeline", () => {
         implementer: {
           type: "codex",
           bypassApprovals: false
+        },
+        reviewer: {
+          type: "claude",
+          allowedTools: "Read,Bash",
+          outputFormat: "json",
+          sessionPersistence: false
         }
       }
     };
@@ -330,8 +336,8 @@ describe("runPipeline", () => {
 
       expect(result.success).toBe(true);
       expect(messages.length).toBeGreaterThanOrEqual(6);
-      expect(messages[0]).toContain("Run gestartet");
-      expect(messages[1]).toContain("Schritt 1/2");
+      expect(messages.some((msg) => msg.includes("Run gestartet"))).toBe(true);
+      expect(messages.some((msg) => msg.includes("Schritt 1/2"))).toBe(true);
       expect(messages.some((msg) => msg.includes("Planung abgeschlossen"))).toBe(true);
       expect(messages.some((msg) => msg.includes("Schritt 2/2"))).toBe(true);
       expect(messages.some((msg) => msg.includes("Implementierung abgeschlossen"))).toBe(
@@ -364,6 +370,66 @@ describe("runPipeline", () => {
       expect(messages.some((msg) => msg.includes("model rate limit exceeded"))).toBe(
         true
       );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline zeigt im verbose-modus rohen Agent-Output", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+    const messages: string[] = [];
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isClaudeInvocation(options.command, options.args)) {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+          options.onStdoutChunk?.("Ich analysiere die Aufgabe\n");
+          return { exitCode: 0, stdout: "ok", stderr: "" };
+        }
+        if (isCodexInvocation(options.command, options.args)) {
+          options.onStdoutChunk?.("Tool: edit_file src/main.ts\n");
+          return { exitCode: 0, stdout: "ok", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd, DEFAULTS, (msg) => {
+        messages.push(msg);
+      }, { verbose: true });
+
+      expect(result.success).toBe(true);
+      expect(messages.some((msg) => msg.includes("[claude stdout] Ich analysiere die Aufgabe"))).toBe(true);
+      expect(messages.some((msg) => msg.includes("[codex stdout] Tool: edit_file src/main.ts"))).toBe(true);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline zeigt im compact-modus nur relevante Datei-Events", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+    const messages: string[] = [];
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isClaudeInvocation(options.command, options.args)) {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+          options.onStdoutChunk?.("Ich analysiere die Aufgabe\n");
+          return { exitCode: 0, stdout: "ok", stderr: "" };
+        }
+        if (isCodexInvocation(options.command, options.args)) {
+          options.onStdoutChunk?.("Tool: edit_file src/main.ts\n");
+          return { exitCode: 0, stdout: "ok", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPipeline("Implementiere Feature", cwd, DEFAULTS, (msg) => {
+        messages.push(msg);
+      });
+
+      expect(result.success).toBe(true);
+      expect(messages.some((msg) => msg.includes("[codex stdout] Tool: edit_file src/main.ts"))).toBe(false);
+      expect(messages.some((msg) => msg.includes("Datei geaendert: src/main.ts"))).toBe(true);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

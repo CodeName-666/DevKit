@@ -19,12 +19,13 @@ import {
   runReviewPhase,
   type PipelineResult
 } from "./pipeline.js";
+import { createProgressReporter } from "./progress.js";
 
 const require = createRequire(import.meta.url);
 const { version: VERSION } = require("../package.json") as { version: string };
 
 export type TuiResult = { code: number };
-type SessionState = { currentRunId?: string; lastPlanPath?: string; history: string[] };
+type SessionState = { currentRunId?: string; lastPlanPath?: string; history: string[]; verbose: boolean };
 
 function isExitCommand(input: string): boolean {
   const normalized = input.trim().toLowerCase();
@@ -64,6 +65,7 @@ function printHelp(): void {
     "  show [run-id]         Planinhalt anzeigen",
     "  edit [run-id]         Plan im $EDITOR oeffnen",
     "  status                git status --short",
+    "  set verbose [on|off]  Verbose-Agent-Output umschalten",
     "  diff [run-id]         git diff (oder Run-Diff)",
     "  history               Run-Historie anzeigen",
     "  help                  Hilfe anzeigen",
@@ -78,6 +80,10 @@ function printHelp(): void {
 function resolveSessionRunId(value: string, state: SessionState): string | null {
   if (value !== "") return value;
   return state.currentRunId ?? null;
+}
+
+function writeStdoutLine(message: string): void {
+  stdout.write(`${message}\n`);
 }
 
 async function executeInteractiveCommand(
@@ -101,12 +107,25 @@ async function executeInteractiveCommand(
     stdout.write(statusOutput || "Working tree clean\n");
     return true;
   }
+  if (command === "set") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "verbose") state.verbose = !state.verbose;
+    if (normalized === "verbose on") state.verbose = true;
+    if (normalized === "verbose off") state.verbose = false;
+    if (!normalized.startsWith("verbose")) {
+      stdout.write("Nutzung: set verbose [on|off]\n\n");
+      return true;
+    }
+    stdout.write(`Verbose: ${state.verbose ? "on" : "off"}\n\n`);
+    return true;
+  }
   if (command === "plan") {
     if (value === "") {
       stdout.write("Fehlender Task. Nutzung: plan \"<task>\"\n\n");
       return true;
     }
-    const result = await runPlanPhase({ task: value, cwd: process.cwd(), config, onStatus: (msg) => stdout.write(`${msg}\n`) });
+    const reporter = createProgressReporter({ verbose: state.verbose, stream: stdout, onStatus: writeStdoutLine });
+    const result = await runPlanPhase({ task: value, cwd: process.cwd(), config, reporter, onStatus: writeStdoutLine }).finally(() => reporter.dispose());
     if (result.success) {
       state.currentRunId = result.runId;
       state.lastPlanPath = result.planPath;
@@ -120,7 +139,8 @@ async function executeInteractiveCommand(
       stdout.write("Keine Run-ID vorhanden. Erst 'plan' ausfuehren oder run-id angeben.\n\n");
       return true;
     }
-    const result = await runImplementPhase({ runId, cwd: process.cwd(), config, onStatus: (msg) => stdout.write(`${msg}\n`) });
+    const reporter = createProgressReporter({ verbose: state.verbose, stream: stdout, onStatus: writeStdoutLine });
+    const result = await runImplementPhase({ runId, cwd: process.cwd(), config, reporter, onStatus: writeStdoutLine }).finally(() => reporter.dispose());
     if (result.success) {
       state.currentRunId = result.runId;
       state.lastPlanPath = result.planPath;
@@ -134,7 +154,8 @@ async function executeInteractiveCommand(
       stdout.write("Keine Run-ID vorhanden. Erst 'plan'/'implement' ausfuehren oder run-id angeben.\n\n");
       return true;
     }
-    const result = await runReviewPhase({ runId, cwd: process.cwd(), config, onStatus: (msg) => stdout.write(`${msg}\n`) });
+    const reporter = createProgressReporter({ verbose: state.verbose, stream: stdout, onStatus: writeStdoutLine });
+    const result = await runReviewPhase({ runId, cwd: process.cwd(), config, reporter, onStatus: writeStdoutLine }).finally(() => reporter.dispose());
     if (!result.success) {
       stdout.write("Review fehlgeschlagen.\n\n");
       return true;
@@ -174,7 +195,7 @@ async function executeInteractiveCommand(
     return true;
   }
 
-  const result = await runPipeline(commandLine, process.cwd(), config, (message) => stdout.write(`${message}\n`));
+  const result = await runPipeline(commandLine, process.cwd(), config, writeStdoutLine, { verbose: state.verbose, outputStream: stdout });
   if (result.success) {
     state.currentRunId = result.runId;
     state.lastPlanPath = result.planPath;
@@ -188,7 +209,7 @@ async function runLoop(
   messages: ReturnType<typeof getConfig>["messages"]["tui"],
   config: ReturnType<typeof mergeConfig>
 ): Promise<void> {
-  const state: SessionState = { history: [] };
+  const state: SessionState = { history: [], verbose: false };
   let running = false;
 
   rl.on("SIGINT", () => {

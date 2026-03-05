@@ -106,6 +106,7 @@ export type CliMessagesConfig = {
       implementer: string;
       plannerModel: string;
       implementerModel: string;
+      verbose: string;
       scope: string;
       strictScope: string;
     };

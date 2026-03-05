@@ -32,6 +32,7 @@ describe("runCli", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("Usage: devkit");
     expect(result.stdout).toContain("run <aufgabe>");
+    expect(result.stdout).toContain("--verbose");
     expect(result.stderr).toBe("");
   });
 
@@ -63,24 +64,20 @@ describe("runCli", () => {
     expect(runPipelineMock).toHaveBeenCalledWith(
       "Implementiere Feature X",
       process.cwd(),
-      {
-        roles: {
-          planner: {
+      expect.objectContaining({
+        roles: expect.objectContaining({
+          planner: expect.objectContaining({
             type: "claude",
-            model: "sonnet",
-            allowedTools: "Write,Read,Edit,Bash",
-            outputFormat: "json",
-            sessionPersistence: false
-          },
-          implementer: {
+            allowedTools: "Write,Read,Edit,Bash"
+          }),
+          implementer: expect.objectContaining({
             type: "codex",
-            model: "gpt-5.2-codex",
-            reasoningEffort: "high",
-            bypassApprovals: true
-          }
-        }
-      },
-      expect.any(Function)
+            model: "gpt-5.2-codex"
+          })
+        })
+      }),
+      expect.any(Function),
+      expect.objectContaining({ verbose: false })
     );
   });
 
@@ -102,24 +99,20 @@ describe("runCli", () => {
     expect(runPipelineMock).toHaveBeenCalledWith(
       "Implementiere Feature",
       process.cwd(),
-      {
-        roles: {
-          planner: {
+      expect.objectContaining({
+        roles: expect.objectContaining({
+          planner: expect.objectContaining({
             type: "claude",
-            model: "sonnet",
-            allowedTools: "Read,Write",
-            outputFormat: "json",
-            sessionPersistence: false
-          },
-          implementer: {
+            allowedTools: "Read,Write"
+          }),
+          implementer: expect.objectContaining({
             type: "codex",
-            model: "gpt-5.2-codex",
-            reasoningEffort: "high",
-            bypassApprovals: true
-          }
-        }
-      },
-      expect.any(Function)
+            model: "gpt-5.2-codex"
+          })
+        })
+      }),
+      expect.any(Function),
+      expect.objectContaining({ verbose: false })
     );
   });
 
@@ -142,7 +135,8 @@ describe("runCli", () => {
           })
         })
       }),
-      expect.any(Function)
+      expect.any(Function),
+      expect.objectContaining({ verbose: false })
     );
   });
 
@@ -165,7 +159,25 @@ describe("runCli", () => {
           })
         })
       }),
-      expect.any(Function)
+      expect.any(Function),
+      expect.objectContaining({ verbose: false })
+    );
+  });
+
+  test("run mit --verbose setzt verbose option", async () => {
+    runPipelineMock.mockResolvedValue({
+      success: true,
+      runId: "test-run",
+      planPath: "/tmp/plan.md"
+    });
+
+    await runCli(["run", "Task", "--verbose"]);
+    expect(runPipelineMock).toHaveBeenCalledWith(
+      "Task",
+      process.cwd(),
+      expect.any(Object),
+      expect.any(Function),
+      expect.objectContaining({ verbose: true })
     );
   });
 

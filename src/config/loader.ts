@@ -137,7 +137,7 @@ function stringifyValue(value: unknown): string {
  * @param vars - Context object available to template tokens.
  * @returns The rendered template.
  */
-function renderTemplate(template: string, vars: TemplateVars): string {
+export function renderTemplate(template: string, vars: TemplateVars): string {
   const sectionsRendered = template.replace(
     /\{\{#([A-Za-z0-9_.]+)\}\}([\s\S]*?)\{\{\/\1\}\}/g,
     (_, sectionPath: string, block: string) => {

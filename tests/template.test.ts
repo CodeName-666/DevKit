@@ -6,10 +6,10 @@
  * - Array section rendering
  * - Preserving unknown placeholders
  *
- * @see {@link ../src/config/template.js} for implementation
+ * @see {@link ../src/config/loader.js} for implementation
  */
 import { describe, expect, test } from "vitest";
-import { renderTemplate } from "../src/config/template.js";
+import { renderTemplate } from "../src/config/loader.js";
 
 describe("template", () => {
   test("ersetzt einfache Platzhalter", () => {

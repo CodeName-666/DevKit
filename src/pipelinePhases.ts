@@ -5,21 +5,20 @@ import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import { resolveContext, type ContextFile } from "./context.js";
 import { createRunDir, formatTimestampId, resolveRunDir } from "./runDir.js";
 import { runSubprocess, type SubprocessResult } from "./subprocess.js";
-
 type RoleConfig = ReturnType<typeof getConfig>["defaults"]["roles"];
 type PipelineConfig = { roles: RoleConfig };
 type PlanTemplate = { name: string; sections: string[]; criteria: string[] };
+type ProgressReporter = { startPhase: (label: string) => void; endPhase: () => void; onAgentOutput: (event: { agent: string; stream: "stdout" | "stderr"; line: string }) => void; dispose: () => void };
 export type PipelineResult = { success: boolean; runId: string; planPath: string; error?: string };
 export type PlanResult = PipelineResult;
 export type ImplementResult = PipelineResult & { changedFiles?: string[]; scopeViolations?: string[] };
 export type ReplanResult = PipelineResult;
-export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig | undefined; contextPaths?: string[] | undefined; template?: PlanTemplate | undefined; dryRun?: boolean | undefined; onStatus?: ((msg: string) => void) | undefined };
-export type ImplementOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; scopePaths?: string[] | undefined; strictScope?: boolean | undefined; onStatus?: ((msg: string) => void) | undefined };
-export type ReplanOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; feedback?: string | undefined; onStatus?: ((msg: string) => void) | undefined };
+export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig | undefined; contextPaths?: string[] | undefined; template?: PlanTemplate | undefined; dryRun?: boolean | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
+export type ImplementOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; scopePaths?: string[] | undefined; strictScope?: boolean | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
+export type ReplanOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; feedback?: string | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
 export type ReviewResult = { success: boolean; passed: boolean; criteria: Array<{ name: string; status: "pass" | "fail"; details: string }> };
-export type ReviewOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; criteria?: string[] | undefined; onStatus?: ((msg: string) => void) | undefined };
+export type ReviewOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; criteria?: string[] | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
 export type CliRuntime = "native" | "windows-cmd";
-
 function resolveCliRuntime(): CliRuntime {
   return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native";
 }
@@ -33,7 +32,6 @@ function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
   if (!drive || rest === undefined) return filePath;
   return `${drive.toUpperCase()}:\\${rest.replace(/\//g, "\\")}`;
 }
-
 function formatStepError(agent: string, result: SubprocessResult): string {
   const errors = getConfig().messages.pipeline.errors;
   const details = result.stderr.trim() || result.stdout.trim() || errors.noOutput;
@@ -52,16 +50,22 @@ function firstStatusLine(result: SubprocessResult): string {
     .find((line) => line !== "");
   return (firstLine ?? noOutput).slice(0, 240);
 }
-
 function emitLiveAgentOutput(
   agent: string,
   stream: "stdout" | "stderr",
   chunk: string,
-  onStatus?: (msg: string) => void
+  onStatus?: (msg: string) => void,
+  reporter?: ProgressReporter
 ): void {
-  if (!onStatus) return;
+  if (!onStatus && !reporter) return;
   const lines = chunk.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
-  lines.forEach((line) => onStatus(`[${agent} ${stream}] ${line}`));
+  lines.forEach((line) => {
+    if (reporter) {
+      reporter.onAgentOutput({ agent, stream, line });
+      return;
+    }
+    onStatus?.(`[${agent} ${stream}] ${line}`);
+  });
 }
 
 async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
@@ -94,13 +98,13 @@ function formatScopeViolation(violations: string[]): string {
   return `Scope-Verletzung: ${preview}${suffix}`;
 }
 
-function buildPlanPrompt(task: string, planPath: string, sections?: string[], contextFiles?: ContextFile[]): string { const planConfig = getConfig().prompts.plan; const resolvedSections = sections ?? planConfig.defaultSections ?? []; const files = contextFiles ?? []; return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections, hasContext: files.length > 0, contextFiles: files }); }
+export function buildPlanPrompt(task: string, planPath: string, sections?: string[], contextFiles?: ContextFile[]): string { const planConfig = getConfig().prompts.plan; const resolvedSections = sections ?? planConfig.defaultSections ?? []; const files = contextFiles ?? []; return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections, hasContext: files.length > 0, contextFiles: files }); }
 
-function buildImplPrompt(planPath: string, scopePaths?: string[]): string {
+export function buildImplPrompt(planPath: string, scopePaths?: string[]): string {
   const scopes = scopePaths ?? [];
   return renderConfigTemplate(getConfig().prompts.impl.template, { planPath, hasScope: scopes.length > 0, scopePaths: scopes });
 }
-function buildReviewPrompt(planPath: string, diffOutput: string, criteria: string[]): string {
+export function buildReviewPrompt(planPath: string, diffOutput: string, criteria: string[]): string {
   return renderConfigTemplate(getConfig().prompts.review.template, { planPath, diffOutput, criteria });
 }
 function emitDryRun(prompt: string, config: PipelineConfig, command: string): void { process.stdout.write("=== PLANNER PROMPT ===\n"); process.stdout.write(`${prompt}\n`); process.stdout.write("=== CONFIG ===\n"); process.stdout.write(`${JSON.stringify(config, null, 2)}\n`); process.stdout.write("=== AGENT COMMAND ===\n"); process.stdout.write(`${command}\n`); }
@@ -131,13 +135,14 @@ export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
     writeFileSync(runDir.configPath, JSON.stringify(resolvedConfig, null, 2), "utf8");
     options.onStatus?.(renderConfigTemplate(status.step1, { agent: planner.type }));
     const plannerStart = Date.now();
+    options.reporter?.startPhase("Planer");
     const plannerResult = await planner.run({
       cwd: options.cwd,
       input: planPrompt,
       runtime: plannerRuntime,
-      onStdoutChunk: (chunk) => emitLiveAgentOutput(planner.type, "stdout", chunk, options.onStatus),
-      onStderrChunk: (chunk) => emitLiveAgentOutput(planner.type, "stderr", chunk, options.onStatus)
-    });
+      onStdoutChunk: (chunk) => emitLiveAgentOutput(planner.type, "stdout", chunk, options.onStatus, options.reporter),
+      onStderrChunk: (chunk) => emitLiveAgentOutput(planner.type, "stderr", chunk, options.onStatus, options.reporter)
+    }).finally(() => options.reporter?.endPhase());
     const plannerDuration = formatDuration(Date.now() - plannerStart);
     writeFileSync(runDir.plannerStdoutPath, plannerResult.stdout, "utf8");
     writeFileSync(runDir.plannerStderrPath, plannerResult.stderr, "utf8");
@@ -178,13 +183,14 @@ export async function runImplementPhase(options: ImplementOptions): Promise<Impl
     options.onStatus?.(renderConfigTemplate(status.step2, { agent: implementer.type }));
     const gitStatusBefore = await readGitStatusSnapshot(options.cwd);
     const implementerStart = Date.now();
+    options.reporter?.startPhase("Implementer");
     const implementerResult = await implementer.run({
       cwd: options.cwd,
       input: implPrompt,
       runtime: implementerRuntime,
-      onStdoutChunk: (chunk) => emitLiveAgentOutput(implementer.type, "stdout", chunk, options.onStatus),
-      onStderrChunk: (chunk) => emitLiveAgentOutput(implementer.type, "stderr", chunk, options.onStatus)
-    });
+      onStdoutChunk: (chunk) => emitLiveAgentOutput(implementer.type, "stdout", chunk, options.onStatus, options.reporter),
+      onStderrChunk: (chunk) => emitLiveAgentOutput(implementer.type, "stderr", chunk, options.onStatus, options.reporter)
+    }).finally(() => options.reporter?.endPhase());
     const implementerDuration = formatDuration(Date.now() - implementerStart);
     writeFileSync(runDir.implementerStdoutPath, implementerResult.stdout, "utf8");
     writeFileSync(runDir.implementerStderrPath, implementerResult.stderr, "utf8");
@@ -236,13 +242,14 @@ export async function runReplanPhase(options: ReplanOptions): Promise<ReplanResu
     const planPrompt = `${basePrompt}\n\nAktueller Plan:\n${existingPlan}${feedbackBlock}`;
     options.onStatus?.(renderConfigTemplate(status.step1, { agent: planner.type }));
     const plannerStart = Date.now();
+    options.reporter?.startPhase("Planer");
     const plannerResult = await planner.run({
       cwd: options.cwd,
       input: planPrompt,
       runtime: plannerRuntime,
-      onStdoutChunk: (chunk) => emitLiveAgentOutput(planner.type, "stdout", chunk, options.onStatus),
-      onStderrChunk: (chunk) => emitLiveAgentOutput(planner.type, "stderr", chunk, options.onStatus)
-    });
+      onStdoutChunk: (chunk) => emitLiveAgentOutput(planner.type, "stdout", chunk, options.onStatus, options.reporter),
+      onStderrChunk: (chunk) => emitLiveAgentOutput(planner.type, "stderr", chunk, options.onStatus, options.reporter)
+    }).finally(() => options.reporter?.endPhase());
     const plannerDuration = formatDuration(Date.now() - plannerStart);
     writeFileSync(runDir.plannerStdoutPath, plannerResult.stdout, "utf8");
     writeFileSync(runDir.plannerStderrPath, plannerResult.stderr, "utf8");
@@ -275,13 +282,14 @@ export async function runReviewPhase(options: ReviewOptions): Promise<ReviewResu
   const reviewRuntime = resolveCliRuntime();
   const reviewPlanPath = adaptPathForRuntime(runDir.planPath, reviewRuntime);
   const reviewPrompt = buildReviewPrompt(reviewPlanPath, diffOutput, criteria);
+  options.reporter?.startPhase("Reviewer");
   const reviewResult = await reviewer.run({
     cwd: options.cwd,
     input: reviewPrompt,
     runtime: reviewRuntime,
-    onStdoutChunk: (chunk) => emitLiveAgentOutput(reviewer.type, "stdout", chunk, options.onStatus),
-    onStderrChunk: (chunk) => emitLiveAgentOutput(reviewer.type, "stderr", chunk, options.onStatus)
-  });
+    onStdoutChunk: (chunk) => emitLiveAgentOutput(reviewer.type, "stdout", chunk, options.onStatus, options.reporter),
+    onStderrChunk: (chunk) => emitLiveAgentOutput(reviewer.type, "stderr", chunk, options.onStatus, options.reporter)
+  }).finally(() => options.reporter?.endPhase());
   if (reviewResult.exitCode !== 0) {
     options.onStatus?.(formatStepError(reviewer.type, reviewResult));
     return { success: false, passed: false, criteria: [] };
