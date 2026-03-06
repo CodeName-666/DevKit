@@ -112,6 +112,10 @@ export class ClaudeAgent implements CliAgent {
       args.push("--model", this.config.model);
     }
 
+    if (this.config.maxTurns !== undefined) {
+      args.push("--max-turns", String(this.config.maxTurns));
+    }
+
     args.push(
       "--allowedTools",
       this.config.allowedTools,

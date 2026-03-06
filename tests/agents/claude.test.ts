@@ -26,13 +26,14 @@ describe("ClaudeAgent", () => {
   test("getCommandString enthaelt erwartete Flags", () => {
     const agent = new ClaudeAgent({
       type: "claude",
+      maxTurns: 25,
       allowedTools: "Write,Read",
       outputFormat: "json",
       sessionPersistence: false
     });
 
     expect(agent.getCommandString()).toBe(
-      "claude -p --allowedTools Write,Read --output-format json --no-session-persistence"
+      "claude -p --max-turns 25 --allowedTools Write,Read --output-format json --no-session-persistence"
     );
   });
 
@@ -75,6 +76,7 @@ describe("ClaudeAgent", () => {
   test("run mit native runtime ruft claude direkt auf", async () => {
     const agent = new ClaudeAgent({
       type: "claude",
+      maxTurns: 25,
       allowedTools: "Write",
       outputFormat: "json",
       sessionPersistence: false
@@ -90,6 +92,8 @@ describe("ClaudeAgent", () => {
       command: "claude",
       args: [
         "-p",
+        "--max-turns",
+        "25",
         "--allowedTools",
         "Write",
         "--output-format",
@@ -104,6 +108,7 @@ describe("ClaudeAgent", () => {
   test("run mit windows-cmd runtime ruft cmd.exe auf", async () => {
     const agent = new ClaudeAgent({
       type: "claude",
+      maxTurns: 25,
       allowedTools: "Write",
       outputFormat: "json",
       sessionPersistence: false
@@ -121,7 +126,7 @@ describe("ClaudeAgent", () => {
         "/d",
         "/s",
         "/c",
-        "claude -p --allowedTools Write --output-format json --no-session-persistence"
+        "claude -p --max-turns 25 --allowedTools Write --output-format json --no-session-persistence"
       ],
       cwd: "/tmp/project",
       stdin: "test-input"

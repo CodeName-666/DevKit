@@ -8,14 +8,27 @@
  * @see {@link ../src/defaults.js} for implementation
  */
 import { describe, expect, test } from "vitest";
-import { DEFAULTS, mergeConfig } from "../src/defaults.js";
+import { DEFAULTS, DEFAULT_CLAUDE_CONFIG, mergeConfig } from "../src/defaults.js";
 
 describe("defaults", () => {
   test("DEFAULTS hat erwartete Werte", () => {
+    expect(DEFAULT_CLAUDE_CONFIG).toMatchObject({
+      type: "claude",
+      model: "opus",
+      maxTurns: 25,
+      allowedTools: "Write,Read,Edit,Bash,mcp__*"
+    });
     expect(DEFAULTS.roles.planner).toMatchObject({
       type: "claude",
       model: "opus",
-      allowedTools: "Write,Read,Edit,Bash"
+      maxTurns: 25,
+      allowedTools: "Write,Read,Edit,Bash,mcp__*"
+    });
+    expect(DEFAULTS.roles.reviewer).toMatchObject({
+      type: "claude",
+      model: "sonnet",
+      maxTurns: 25,
+      allowedTools: "Read,Bash,mcp__*"
     });
     expect(DEFAULTS.roles.implementer).toMatchObject({
       type: "codex",

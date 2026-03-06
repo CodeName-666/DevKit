@@ -2,7 +2,8 @@ roles:
   planner:
     type: claude
     model: opus
-    allowedTools: "Write,Read,Edit,Bash"
+    maxTurns: 25
+    allowedTools: "Write,Read,Edit,Bash,mcp__*"
     outputFormat: "json"
     sessionPersistence: false
   implementer:
@@ -13,14 +14,16 @@ roles:
   reviewer:
     type: claude
     model: sonnet
-    allowedTools: "Read,Bash"
+    maxTurns: 25
+    allowedTools: "Read,Bash,mcp__*"
     outputFormat: "json"
     sessionPersistence: false
 
 agentPresets:
   claude:
     model: opus
-    allowedTools: "Write,Read,Edit,Bash"
+    maxTurns: 25
+    allowedTools: "Write,Read,Edit,Bash,mcp__*"
     outputFormat: "json"
     sessionPersistence: false
   codex:

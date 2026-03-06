@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(wc -l /d/Projekte/WebDevelopment/DevKit/src/**/*.ts)"
+      "Bash(wc -l /d/Projekte/WebDevelopment/DevKit/src/**/*.ts)",
+      "Read(//c/Users/NoName/**)"
     ]
   }
 }

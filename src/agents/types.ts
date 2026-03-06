@@ -52,6 +52,8 @@ export type ClaudeAgentConfig = AgentConfig & {
   type: "claude";
   /** Optional model override for the CLI. */
   model?: string;
+  /** Optional hard limit for Claude CLI turns. */
+  maxTurns?: number;
   /** Tool allowlist passed to the CLI. */
   allowedTools: string;
   /** Output format requested from the planner. */

@@ -105,6 +105,12 @@ describe("runPipeline", () => {
       expect(
         existsSync(join(cwd, ".agent", "run", result.runId, "implementer.stderr"))
       ).toBe(true);
+      const plannerCall = runSubprocessMock.mock.calls
+        .map(([call]) => call)
+        .find((call) => isClaudeInvocation(call.command, call.args));
+      const plannerArgsText = (plannerCall?.args ?? []).join(" ");
+      expect(plannerArgsText).toContain("Write,Read,Edit,Bash,mcp__*");
+      expect(plannerArgsText).toContain("--max-turns 25");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
