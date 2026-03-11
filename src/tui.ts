@@ -177,8 +177,10 @@ async function executeInteractiveCommand(
     }
     if (command === "show") {
       const planPath = run.planPath;
+      const refinementPath = run.refinementPath && existsSync(run.refinementPath) ? run.refinementPath : "";
       const planContent = existsSync(planPath) ? readFileSync(planPath, "utf8") : "<keine plan.md gefunden>";
-      stdout.write([`Run-ID: ${run.runId}`, `Task: ${run.task}`, `Status: ${run.status}`, `Plan: ${planPath}`, "", planContent, ""].join("\n"));
+      const refinementContent = refinementPath ? readFileSync(refinementPath, "utf8") : "";
+      stdout.write([`Run-ID: ${run.runId}`, `Task: ${run.task}`, `Status: ${run.status}`, `Plan: ${planPath}`, ...(refinementPath ? [`Refinement: ${refinementPath}`] : []), "", planContent, "", ...(refinementPath ? ["--- Refinement ---", refinementContent, ""] : [])].join("\n"));
       return true;
     }
     if (command === "edit") {

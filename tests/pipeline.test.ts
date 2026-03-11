@@ -43,6 +43,18 @@ function latestPlanPath(cwd: string): string {
   return join(runRoot, runId, "plan.md");
 }
 
+function latestRefinementPath(cwd: string): string {
+  const runRoot = join(cwd, ".agent", "run");
+  const runIds = readdirSync(runRoot).sort();
+  const runId = runIds.at(-1);
+
+  if (!runId) {
+    throw new Error("Kein Run-Verzeichnis gefunden");
+  }
+
+  return join(runRoot, runId, "refinement.json");
+}
+
 function latestRunId(cwd: string): string {
   const runRoot = join(cwd, ".agent", "run");
   const runIds = readdirSync(runRoot).sort();
@@ -263,13 +275,34 @@ describe("runPipeline", () => {
     }
   });
 
-  test("runPlanPhase speichert structured stdout als refinement.json", async () => {
+  test("runPlanPhase speichert structured stdout, rendert plan.md und braucht keine planner-plan.md", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
 
     try {
       runSubprocessMock.mockResolvedValue({
         exitCode: 0,
-        stdout: '{"goal":"Config Validation"}',
+        stdout: JSON.stringify({
+          goal: "Config Validation",
+          vision_alignment: "Passt zur Vision.",
+          architecture_impact: {
+            files_current: 14,
+            files_after: 14,
+            new_files: [],
+            modified_files: ["src/config/types.ts"],
+            loc_estimate: "+10 LOC",
+            call_depth_ok: true,
+            import_budget_ok: true,
+            budget_notes: "Bleibt im Budget."
+          },
+          current_state: "Es gibt noch keinen Structured-Handoff.",
+          target_state: "Structured-Handoff ist aktiv.",
+          resolved_questions: [],
+          risks: ["Prompt driftet."],
+          acceptance: ["Structured-Mode erzeugt refinement.json."],
+          tasks: [{ file: "src/pipelinePhases.ts", action: "update", description: "Structured-Handoff aktivieren." }],
+          follow_up: [],
+          open_questions: []
+        }),
         stderr: ""
       });
 
@@ -277,20 +310,47 @@ describe("runPipeline", () => {
       const runId = latestRunId(cwd);
 
       expect(result.success).toBe(true);
-      expect(readFileSync(join(cwd, ".agent", "run", runId, "refinement.json"), "utf8")).toBe('{"goal":"Config Validation"}');
+      expect(result.refinementPath).toBe(join(cwd, ".agent", "run", runId, "refinement.json"));
+      expect(readFileSync(latestRefinementPath(cwd), "utf8")).toContain('"goal": "Config Validation"');
+      expect(readFileSync(latestPlanPath(cwd), "utf8")).toContain("# Plan: Config Validation");
+      expect(readFileSync(latestPlanPath(cwd), "utf8")).toContain("Dieser Structured-Run wird durch `refinement.json` gesteuert.");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
   });
 
-  test("runPipeline reicht structured an die plan-phase weiter", async () => {
+  test("runPipeline fuehrt structured mode mit refinement.json als detailplan aus", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
         if (isClaudeInvocation(options.command, options.args)) {
-          writeFileSync(latestPlanPath(cwd), "# Plan\n");
-          return { exitCode: 0, stdout: '{"goal":"Config Validation"}', stderr: "" };
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              goal: "Config Validation",
+              vision_alignment: "Passt zur Vision.",
+              architecture_impact: {
+                files_current: 14,
+                files_after: 14,
+                new_files: [],
+                modified_files: ["src/pipelinePhases.ts"],
+                loc_estimate: "+15 LOC",
+                call_depth_ok: true,
+                import_budget_ok: true,
+                budget_notes: "Bleibt im Budget."
+              },
+              current_state: "Kein Structured-Handoff.",
+              target_state: "Implementer liest beide Artefakte.",
+              resolved_questions: [],
+              risks: [],
+              acceptance: ["Implementer bekommt refinement.json."],
+              tasks: [{ file: "src/pipelinePhases.ts", action: "update", description: "Handoff anpassen." }],
+              follow_up: [],
+              open_questions: []
+            }),
+            stderr: ""
+          };
         }
 
         return { exitCode: 0, stdout: "", stderr: "" };
@@ -301,7 +361,36 @@ describe("runPipeline", () => {
       });
 
       expect(result.success).toBe(true);
-      expect(readFileSync(join(cwd, ".agent", "run", result.runId, "refinement.json"), "utf8")).toContain('"goal":"Config Validation"');
+      expect(result.refinementPath).toBe(join(cwd, ".agent", "run", result.runId, "refinement.json"));
+      expect(readFileSync(latestRefinementPath(cwd), "utf8")).toContain('"goal": "Config Validation"');
+      expect(readFileSync(latestPlanPath(cwd), "utf8")).toContain("## Umsetzungsschritte");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPlanPhase bricht im structured mode bei ungueltigem json ab", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      runSubprocessMock.mockResolvedValue({ exitCode: 0, stdout: "{kaputt", stderr: "" });
+      const result = await runPlanPhase({ task: "Config Validation", cwd, structured: true });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Ungueltiges refinement.json");
+      expect(existsSync(latestRefinementPath(cwd))).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPlanPhase bricht im structured mode bei fehlenden pflichtfeldern ab", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      runSubprocessMock.mockResolvedValue({ exitCode: 0, stdout: '{"goal":"Config Validation"}', stderr: "" });
+      const result = await runPlanPhase({ task: "Config Validation", cwd, structured: true });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Ungueltiges refinement.json");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

@@ -40,12 +40,14 @@ describe("runDir", () => {
       const runDir = createRunDir(cwd);
       expect(isAbsolute(runDir.basePath)).toBe(true);
       expect(isAbsolute(runDir.planPath)).toBe(true);
+      expect(isAbsolute(runDir.refinementPath)).toBe(true);
       expect(isAbsolute(runDir.configPath)).toBe(true);
       expect(isAbsolute(runDir.plannerStdoutPath)).toBe(true);
       expect(isAbsolute(runDir.plannerStderrPath)).toBe(true);
       expect(isAbsolute(runDir.implementerStdoutPath)).toBe(true);
       expect(isAbsolute(runDir.implementerStderrPath)).toBe(true);
       expect(runDir.planPath).toBe(join(runDir.basePath, "plan.md"));
+      expect(runDir.refinementPath).toBe(join(runDir.basePath, "refinement.json"));
       expect(runDir.configPath).toBe(join(runDir.basePath, "config.json"));
       expect(runDir.plannerStdoutPath).toBe(join(runDir.basePath, "planner.stdout"));
       expect(runDir.plannerStderrPath).toBe(join(runDir.basePath, "planner.stderr"));
@@ -72,6 +74,7 @@ describe("runDir", () => {
     try {
       const runDir = createRunDir(cwd);
       expect(runDir.planPath.endsWith("plan.md")).toBe(true);
+      expect(runDir.refinementPath.endsWith("refinement.json")).toBe(true);
       expect(runDir.configPath.endsWith("config.json")).toBe(true);
       expect(runDir.plannerStdoutPath.endsWith("planner.stdout")).toBe(true);
       expect(runDir.plannerStderrPath.endsWith("planner.stderr")).toBe(true);

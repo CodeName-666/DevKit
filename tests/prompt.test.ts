@@ -29,6 +29,12 @@ describe("prompt", () => {
     expect(prompt).toContain("/tmp/plan.md");
   });
 
+  test("buildImplPrompt enthaelt optional den refinementPath", () => {
+    const prompt = buildImplPrompt("/tmp/plan.md", [], "/tmp/refinement.json");
+    expect(prompt).toContain("/tmp/refinement.json");
+    expect(prompt).toContain("Wenn plan.md und refinement.json voneinander abweichen");
+  });
+
   test("Prompts sind nicht leer", () => {
     const planPrompt = buildPlanPrompt("Implementiere Login mit JWT", "/tmp/plan.md");
     const implPrompt = buildImplPrompt("/tmp/plan.md");

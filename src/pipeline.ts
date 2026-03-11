@@ -157,7 +157,7 @@ export async function runPipeline(
           if (!options.autoFix || attempt === maxAttempts - 1) {
             const failed = reviewResult.criteria.filter((entry) => entry.status === "fail");
             const failedText = failed.length > 0 ? failed.map((entry) => entry.name).join(", ") : "Review fehlgeschlagen.";
-            pipelineResult = { success: false, runId: pipelineResult.runId, planPath: implementResult.planPath, error: `Review fehlgeschlagen: ${failedText}` };
+            pipelineResult = { success: false, runId: pipelineResult.runId, planPath: implementResult.planPath, error: `Review fehlgeschlagen: ${failedText}`, ...(implementResult.refinementPath ? { refinementPath: implementResult.refinementPath } : {}) };
             break;
           }
           attempt += 1;
@@ -178,6 +178,7 @@ export async function runPipeline(
       startedAt,
       completedAt,
       planPath: pipelineResult.planPath,
+      ...(pipelineResult.refinementPath ? { refinementPath: pipelineResult.refinementPath } : {}),
       gitCommitBefore,
       ...(gitCommitAfter ? { gitCommitAfter } : {})
     }, cwd);

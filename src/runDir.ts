@@ -21,6 +21,8 @@ export type RunDir = {
   basePath: string;
   /** Path to the plan output file. */
   planPath: string;
+  /** Path to the structured refinement output file. */
+  refinementPath: string;
   /** Path to the resolved configuration snapshot. */
   configPath: string;
   /** Path to the planner stdout capture. */
@@ -80,6 +82,7 @@ export function createRunDir(cwd: string): RunDir {
   const id = formatTimestampId();
   const basePath = resolve(cwd, paths.runDirectory.base, paths.runDirectory.subdir, id);
   const planPath = join(basePath, paths.files.plan);
+  const refinementPath = join(basePath, paths.files.refinement);
   const configPath = join(basePath, paths.files.config);
   const plannerStdoutPath = join(basePath, paths.files.plannerStdout);
   const plannerStderrPath = join(basePath, paths.files.plannerStderr);
@@ -92,6 +95,7 @@ export function createRunDir(cwd: string): RunDir {
     id,
     basePath,
     planPath,
+    refinementPath,
     configPath,
     plannerStdoutPath,
     plannerStderrPath,
@@ -111,6 +115,7 @@ export function resolveRunDir(cwd: string, runId: string): RunDir {
   const paths = getConfig().paths;
   const basePath = resolve(cwd, paths.runDirectory.base, paths.runDirectory.subdir, runId);
   const planPath = join(basePath, paths.files.plan);
+  const refinementPath = join(basePath, paths.files.refinement);
   const configPath = join(basePath, paths.files.config);
   const plannerStdoutPath = join(basePath, paths.files.plannerStdout);
   const plannerStderrPath = join(basePath, paths.files.plannerStderr);
@@ -121,6 +126,7 @@ export function resolveRunDir(cwd: string, runId: string): RunDir {
     id: runId,
     basePath,
     planPath,
+    refinementPath,
     configPath,
     plannerStdoutPath,
     plannerStderrPath,

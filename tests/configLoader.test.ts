@@ -31,6 +31,7 @@ describe("config loader", () => {
     expect(config.prompts.refine.template).toContain("{{filesCurrent}}");
     expect(config.messages.cli.usage.header).toContain("Usage: devkit");
     expect(config.paths.files.plan).toBe("plan.md");
+    expect(config.paths.files.refinement).toBe("refinement.json");
   });
 
   test("loadConfig cached das Ergebnis", () => {

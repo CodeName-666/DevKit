@@ -1,5 +1,10 @@
 template: |
   Lies den Entwicklungsplan in {{planPath}} und setze ihn vollstaendig um.
+  {{#hasRefinement}}
+  Lies zusaetzlich den strukturierten Detailplan in {{refinementPath}}.
+  Wenn plan.md und refinement.json voneinander abweichen, gilt immer refinement.json.
+  plan.md ist nur die Kurzuebersicht; die verbindlichen Details, Reihenfolge, Tasks und Abnahmekriterien stehen in refinement.json.
+  {{/hasRefinement}}
   Halte dich exakt an die Schritte im Plan.
 
   {{#hasScope}}

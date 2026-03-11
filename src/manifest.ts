@@ -10,6 +10,7 @@ export type RunEntry = {
   startedAt: string;
   completedAt: string;
   planPath: string;
+  refinementPath?: string;
   gitCommitBefore: string;
   gitCommitAfter?: string;
 };

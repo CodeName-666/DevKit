@@ -5,6 +5,7 @@ runDirectory:
 manifest: ".agent/manifest.json"
 files:
   plan: "plan.md"
+  refinement: "refinement.json"
   config: "config.json"
   plannerStdout: "planner.stdout"
   plannerStderr: "planner.stderr"

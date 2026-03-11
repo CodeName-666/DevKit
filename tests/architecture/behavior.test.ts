@@ -4,7 +4,8 @@
  * Tests cover:
  * - Sequential planner then implementer execution
  * - Early abort when planning fails
- * - Plan file as the sole handoff between agents
+ * - Normal mode keeps plan.md as the sole handoff
+ * - Structured mode passes both plan.md and refinement.json
  *
  * @see {@link ../../src/pipeline.js} for implementation
  */
@@ -31,6 +32,18 @@ function latestPlanPath(cwd: string): string {
   }
 
   return join(runRoot, runId, "plan.md");
+}
+
+function latestRefinementPath(cwd: string): string {
+  const runRoot = join(cwd, ".agent", "run");
+  const runIds = readdirSync(runRoot).sort();
+  const runId = runIds.at(-1);
+
+  if (!runId) {
+    throw new Error("Kein Run-Verzeichnis gefunden");
+  }
+
+  return join(runRoot, runId, "refinement.json");
 }
 
 function isClaudeInvocation(command: string, args: string[]): boolean {
@@ -147,6 +160,63 @@ describe("Verhaltens-Tests", () => {
         : result.planPath;
       expect(codexPrompt).toContain(expectedPlanPath);
       expect(codexPrompt).not.toContain("TASK_ABC");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("structured mode uebergibt plan.md und refinement.json an den implementer", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-arch-behavior-"));
+    let codexPrompt = "";
+    let codexUsesCmdBridge = false;
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isClaudeInvocation(options.command, options.args)) {
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              goal: "TASK_ABC",
+              vision_alignment: "Passt.",
+              architecture_impact: {
+                files_current: 14,
+                files_after: 14,
+                new_files: [],
+                modified_files: ["src/pipelinePhases.ts"],
+                loc_estimate: "+12 LOC",
+                call_depth_ok: true,
+                import_budget_ok: true,
+                budget_notes: "Im Budget."
+              },
+              current_state: "Kein Structured-Handoff.",
+              target_state: "Structured-Handoff ist aktiv.",
+              resolved_questions: [],
+              risks: [],
+              acceptance: ["Implementer nutzt refinement.json."],
+              tasks: [{ file: "src/pipelinePhases.ts", action: "update", description: "Handoff anpassen." }],
+              follow_up: [],
+              open_questions: []
+            }),
+            stderr: ""
+          };
+        }
+
+        if (isCodexInvocation(options.command, options.args)) {
+          codexPrompt = options.stdin ?? options.args[1] ?? "";
+          codexUsesCmdBridge = options.command === "cmd.exe";
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPipeline("TASK_ABC", cwd, undefined, undefined, { structured: true });
+
+      expect(result.success).toBe(true);
+      const expectedPlanPath = codexUsesCmdBridge ? toWindowsPath(result.planPath) : result.planPath;
+      const expectedRefinementPath = codexUsesCmdBridge ? toWindowsPath(latestRefinementPath(cwd)) : latestRefinementPath(cwd);
+      expect(codexPrompt).toContain(expectedPlanPath);
+      expect(codexPrompt).toContain(expectedRefinementPath);
+      expect(codexPrompt).toContain("Wenn plan.md und refinement.json voneinander abweichen");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

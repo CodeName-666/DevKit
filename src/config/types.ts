@@ -216,6 +216,7 @@ export type PathsConfig = {
   /** File names within a run directory. */
   files: {
     plan: string;
+    refinement: string;
     config: string;
     plannerStdout: string;
     plannerStderr: string;

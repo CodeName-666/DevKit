@@ -13,11 +13,9 @@ type ParsedRunArgs = { task: string; overrides: PipelineConfigOverrides; review?
 type ParsedRunIdArgs = { runId: string; feedback?: string; scopePaths?: string[]; strictScope?: boolean; verbose?: boolean; error?: string };
 const require = createRequire(import.meta.url);
 const { version: VERSION } = require("../package.json") as { version: string };
-const formatMessage = (template: string, values: Record<string, unknown> = {}): string =>
-  renderConfigTemplate(template, values);
-const isAgentType = (value: string): value is "claude" | "codex" =>
-  value === "claude" || value === "codex";
-function resolveRunPaths(runId: string): { planPath: string; configPath: string } { const paths = getConfig().paths; const basePath = resolve(process.cwd(), paths.runDirectory.base, paths.runDirectory.subdir, runId); return { planPath: join(basePath, paths.files.plan), configPath: join(basePath, paths.files.config) }; }
+const formatMessage = (template: string, values: Record<string, unknown> = {}): string => renderConfigTemplate(template, values);
+const isAgentType = (value: string): value is "claude" | "codex" => value === "claude" || value === "codex";
+function resolveRunPaths(runId: string): { planPath: string; refinementPath: string; configPath: string } { const paths = getConfig().paths; const basePath = resolve(process.cwd(), paths.runDirectory.base, paths.runDirectory.subdir, runId); return { planPath: join(basePath, paths.files.plan), refinementPath: join(basePath, paths.files.refinement), configPath: join(basePath, paths.files.config) }; }
 const writeStderrLine = (message: string): void => { process.stderr.write(`${message}\n`); };
 function createCliReporter(verbose?: boolean) { return createProgressReporter({ verbose: Boolean(verbose), stream: process.stderr, onStatus: writeStderrLine }); }
 function parseRunArgs(args: string[]): ParsedRunArgs {
@@ -217,9 +215,11 @@ export async function runCli(args: string[]): Promise<CliResult> {
     if (!run) return { code: 1, stdout: "", stderr: `${cliErrors.unknownRunId}\n` };
     const runPaths = resolveRunPaths(parsed.runId);
     const planPath = run.planPath || runPaths.planPath;
+    const refinementPath = run.refinementPath && existsSync(run.refinementPath) ? run.refinementPath : existsSync(runPaths.refinementPath) ? runPaths.refinementPath : "";
     const planContent = existsSync(planPath) ? readFileSync(planPath, "utf8") : "<keine plan.md gefunden>";
+    const refinementContent = refinementPath ? readFileSync(refinementPath, "utf8") : "";
     const configContent = existsSync(runPaths.configPath) ? readFileSync(runPaths.configPath, "utf8") : "<keine config gefunden>";
-    const output = [`Run-ID: ${run.runId}`, `Task: ${run.task}`, `Status: ${run.status}`, `Started: ${run.startedAt}`, `Completed: ${run.completedAt}`, `Plan: ${planPath}`, "", "--- Plan ---", planContent, "", "--- Config ---", configContent, ""].join("\n");
+    const output = [`Run-ID: ${run.runId}`, `Task: ${run.task}`, `Status: ${run.status}`, `Started: ${run.startedAt}`, `Completed: ${run.completedAt}`, `Plan: ${planPath}`, ...(refinementPath ? [`Refinement: ${refinementPath}`] : []), "", "--- Plan ---", planContent, "", ...(refinementPath ? ["--- Refinement ---", refinementContent, ""] : []), "--- Config ---", configContent, ""].join("\n");
     return { code: 0, stdout: output, stderr: "" };
   }
   if (command === "retry") {
