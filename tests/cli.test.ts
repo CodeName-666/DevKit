@@ -10,20 +10,23 @@
  */
 import { createRequire } from "node:module";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { runPipeline } from "../src/pipeline.js";
+import { runPipeline, runPlanPhase } from "../src/pipeline.js";
 import { runCli } from "../src/runCli.js";
 
 vi.mock("../src/pipeline.js", () => ({
-  runPipeline: vi.fn()
+  runPipeline: vi.fn(),
+  runPlanPhase: vi.fn()
 }));
 
 const runPipelineMock = vi.mocked(runPipeline);
+const runPlanPhaseMock = vi.mocked(runPlanPhase);
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
 
 describe("runCli", () => {
   beforeEach(() => {
     runPipelineMock.mockReset();
+    runPlanPhaseMock.mockReset();
   });
 
   test("shows help when no command is provided", async () => {
@@ -68,7 +71,7 @@ describe("runCli", () => {
         roles: expect.objectContaining({
           planner: expect.objectContaining({
             type: "claude",
-            allowedTools: "Write,Read,Edit,Bash"
+            allowedTools: "Write,Read,Edit,Bash,mcp__*"
           }),
           implementer: expect.objectContaining({
             type: "codex",
@@ -179,6 +182,39 @@ describe("runCli", () => {
       expect.any(Function),
       expect.objectContaining({ verbose: true })
     );
+  });
+
+  test("run mit --structured setzt structured option", async () => {
+    runPipelineMock.mockResolvedValue({
+      success: true,
+      runId: "test-run",
+      planPath: "/tmp/plan.md"
+    });
+
+    await runCli(["run", "Task", "--structured"]);
+    expect(runPipelineMock).toHaveBeenCalledWith(
+      "Task",
+      process.cwd(),
+      expect.any(Object),
+      expect.any(Function),
+      expect.objectContaining({ structured: true })
+    );
+  });
+
+  test("plan mit --structured ruft runPlanPhase mit structured flag auf", async () => {
+    runPlanPhaseMock.mockResolvedValue({
+      success: true,
+      runId: "test-run",
+      planPath: "/tmp/plan.md"
+    });
+
+    const result = await runCli(["plan", "Task", "--structured"]);
+
+    expect(result.code).toBe(0);
+    expect(runPlanPhaseMock).toHaveBeenCalledWith(expect.objectContaining({
+      task: "Task",
+      structured: true
+    }));
   });
 
   test("run ohne --planner-model Wert gibt Fehler", async () => {

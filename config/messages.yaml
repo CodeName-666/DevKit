@@ -22,6 +22,7 @@ cli:
       implementer: "--implementer <agent> Agent fuer Implementierung (claude|codex)"
       plannerModel: "--planner-model <model>  Modell fuer Planner"
       implementerModel: "--implementer-model <model>  Modell fuer Implementer"
+      structured: "--structured        Strukturiertes JSON-Refinement statt Freitext-Plan"
       verbose: "--verbose           Vollstaendiger Agent-Output (statt kompakter Progress)"
       scope: "--scope <pfad>      Nur diese Pfade duerfen geaendert werden"
       strictScope: "--strict-scope     Bei Scope-Verletzung Run abbrechen"

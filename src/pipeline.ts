@@ -57,6 +57,7 @@ export type PipelineRunOptions = {
   criteria?: string[];
   contextPaths?: string[];
   template?: PlanTemplate;
+  structured?: boolean;
   dryRun?: boolean;
   scopePaths?: string[];
   strictScope?: boolean;
@@ -116,7 +117,7 @@ export async function runPipeline(
 ): Promise<PipelineResult> {
   const statusMessages = getConfig().messages.pipeline.status;
   if (options.dryRun) {
-    return runPlanPhase({ task, cwd, config, contextPaths: options.contextPaths, template: options.template, dryRun: true, onStatus });
+    return runPlanPhase({ task, cwd, config, contextPaths: options.contextPaths, template: options.template, structured: options.structured, dryRun: true, onStatus });
   }
   const resolvedConfig = config ?? { roles: getConfig().defaults.roles };
   const reporter = createProgressReporter({ verbose: Boolean(options.verbose), ...(options.outputStream ? { stream: options.outputStream } : {}), ...(onStatus ? { onStatus } : {}) });
@@ -131,6 +132,7 @@ export async function runPipeline(
       config: resolvedConfig,
       contextPaths: options.contextPaths,
       template: options.template,
+      structured: options.structured,
       onStatus,
       reporter
     });

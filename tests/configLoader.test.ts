@@ -22,12 +22,13 @@ describe("config loader", () => {
 
     expect(config.defaults.roles.planner).toMatchObject({
       type: "claude",
-      allowedTools: "Write,Read,Edit,Bash"
+      allowedTools: "Write,Read,Edit,Bash,mcp__*"
     });
     expect(config.defaults.roles.implementer).toMatchObject({
       type: "codex"
     });
     expect(config.prompts.plan.template).toContain("{{task}}");
+    expect(config.prompts.refine.template).toContain("{{filesCurrent}}");
     expect(config.messages.cli.usage.header).toContain("Usage: devkit");
     expect(config.paths.files.plan).toBe("plan.md");
   });

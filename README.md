@@ -31,9 +31,11 @@ Standard-Setup:
 ```bash
 npm install
 npm run build
+npm link
+devkit help
 ```
 
-CLI starten:
+Alternativ direkt ohne globale Verlinkung:
 
 ```bash
 node dist/main.js help

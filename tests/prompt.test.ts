@@ -9,7 +9,7 @@
  * @see {@link ../src/pipelinePhases.js} for implementation
  */
 import { describe, expect, test } from "vitest";
-import { buildImplPrompt, buildPlanPrompt } from "../src/pipelinePhases.js";
+import { buildImplPrompt, buildPlanPrompt, buildStructuredPlanPrompt } from "../src/pipelinePhases.js";
 
 describe("prompt", () => {
   test("buildPlanPrompt enthaelt die User-Aufgabe", () => {
@@ -43,5 +43,19 @@ describe("prompt", () => {
     expect(prompt).toContain("- Scope");
     expect(prompt).toContain("- Dateien");
     expect(prompt).toContain("- Tests");
+  });
+
+  test("buildStructuredPlanPrompt enthaelt Aufgabe und Datei-Budget", () => {
+    const prompt = buildStructuredPlanPrompt("Config Validation", 15);
+
+    expect(prompt).toContain("Config Validation");
+    expect(prompt).toContain("15/15");
+  });
+
+  test("buildStructuredPlanPrompt rendert Kontextdateien", () => {
+    const prompt = buildStructuredPlanPrompt("Config Validation", 15, [{ path: "src/config.ts", content: "export const x = 1;" }]);
+
+    expect(prompt).toContain("src/config.ts");
+    expect(prompt).toContain("export const x = 1;");
   });
 });

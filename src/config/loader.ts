@@ -67,7 +67,8 @@ export function loadConfig(): AppConfig {
     prompts: {
       plan: loadYamlFile<PromptTemplateConfig>("prompts/plan.yaml"),
       impl: loadYamlFile<PromptTemplateConfig>("prompts/impl.yaml"),
-      review: loadYamlFile<PromptTemplateConfig>("prompts/review.yaml")
+      review: loadYamlFile<PromptTemplateConfig>("prompts/review.yaml"),
+      refine: loadYamlFile<PromptTemplateConfig>("prompts/refine.yaml")
     },
     defaults: loadYamlFile<DefaultsConfig>("defaults.yaml"),
     messages: loadYamlFile<MessagesConfig>("messages.yaml"),
@@ -144,7 +145,7 @@ export function renderTemplate(template: string, vars: TemplateVars): string {
       const sectionValue = readPath(vars, sectionPath);
       if (Array.isArray(sectionValue)) {
         return sectionValue
-          .map((entry) => renderTemplate(block, { ...vars, ".": entry }))
+          .map((entry) => renderTemplate(block, { ...vars, ...(entry && typeof entry === "object" ? entry as Record<string, unknown> : {}), ".": entry }))
           .join("");
       }
 

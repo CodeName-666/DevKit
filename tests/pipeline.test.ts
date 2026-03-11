@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { DEFAULTS } from "../src/defaults.js";
 import type { PipelineConfig } from "../src/config/types.js";
-import { runPipeline } from "../src/pipeline.js";
+import { runPipeline, runPlanPhase } from "../src/pipeline.js";
 import { runSubprocess } from "../src/subprocess.js";
 
 vi.mock("../src/subprocess.js", () => ({
@@ -258,6 +258,50 @@ describe("runPipeline", () => {
       expect(result.success).toBe(true);
       expect(result.runId).toMatch(/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/);
       expect(result.planPath).toBe(join(cwd, ".agent", "run", result.runId, "plan.md"));
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPlanPhase speichert structured stdout als refinement.json", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      runSubprocessMock.mockResolvedValue({
+        exitCode: 0,
+        stdout: '{"goal":"Config Validation"}',
+        stderr: ""
+      });
+
+      const result = await runPlanPhase({ task: "Config Validation", cwd, structured: true });
+      const runId = latestRunId(cwd);
+
+      expect(result.success).toBe(true);
+      expect(readFileSync(join(cwd, ".agent", "run", runId, "refinement.json"), "utf8")).toBe('{"goal":"Config Validation"}');
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runPipeline reicht structured an die plan-phase weiter", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isClaudeInvocation(options.command, options.args)) {
+          writeFileSync(latestPlanPath(cwd), "# Plan\n");
+          return { exitCode: 0, stdout: '{"goal":"Config Validation"}', stderr: "" };
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPipeline("Config Validation", cwd, DEFAULTS, undefined, {
+        structured: true
+      });
+
+      expect(result.success).toBe(true);
+      expect(readFileSync(join(cwd, ".agent", "run", result.runId, "refinement.json"), "utf8")).toContain('"goal":"Config Validation"');
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

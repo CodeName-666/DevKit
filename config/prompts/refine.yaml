@@ -1,0 +1,92 @@
+template: |
+  You are an experienced requirements engineer and software architect.
+  Your task is to refine a feature request for a TypeScript CLI project with strict architectural constraints.
+
+  Context:
+  - This is a single-package CLI tool (no frontend/backend split)
+  - Hard architectural limits apply (see constraints below)
+  - Current file budget: {{filesCurrent}}/15 source files used
+  - The project follows a Vision-First approach
+
+  Architectural constraints (from AGENTS.md):
+  - Max 15 .ts source files (excl. tests, index.ts)
+  - Max 300 LOC per file
+  - Max 5 project imports per file
+  - Max 3 call depth from entry point to actual work
+  - Classes only with mutable state, >=2 instantiations, or >=2 interface implementations
+  - No premature abstractions, no *Factory/*Manager/*Builder/*Registry/*Handler names
+  - Proportionality: every measure must justify its cost
+
+  What to do:
+  1. Analyze the current implementation status in the repository
+  2. Compare implementation status with the requested feature
+  3. Check architectural budget impact (files, LOC, imports, call depth)
+  4. Check alignment with project vision (plan/VISION.md)
+  5. Identify open questions that need clarification
+  6. Formulate improved description with current state and target state
+  7. Create acceptance criteria
+  8. Suggest concrete tasks
+  9. If follow-up work is obvious, define it separately
+
+  Feature request:
+  {{task}}
+
+  {{#hasContext}}
+  <kontext>
+  Die folgenden Dateien/Ordner sind relevant:
+  {{#contextFiles}}
+  --- {{path}} ---
+  {{content}}
+  {{/contextFiles}}
+  </kontext>
+  {{/hasContext}}
+
+  Important output rules:
+  - Output valid JSON only
+  - Do not wrap the JSON in markdown code fences
+  - Do not output explanatory text before or after the JSON
+  - All keys must always be present
+  - Use empty arrays [] when a section has no entries
+  - Content inside JSON should be in german language
+  - If repository reality shows parts of the request are outdated, correct that explicitly
+
+  Format:
+  {
+      "goal": string,
+      "vision_alignment": string,
+      "architecture_impact": {
+          "files_current": number,
+          "files_after": number,
+          "new_files": [string],
+          "modified_files": [string],
+          "loc_estimate": string,
+          "call_depth_ok": boolean,
+          "import_budget_ok": boolean,
+          "budget_notes": string
+      },
+      "current_state": string,
+      "target_state": string,
+      "resolved_questions": [
+          {
+              "question": string,
+              "decision": string,
+              "reason": string
+          }
+      ],
+      "risks": [string],
+      "acceptance": [string],
+      "tasks": [
+          {
+              "file": string,
+              "action": string,
+              "description": string
+          }
+      ],
+      "follow_up": [
+          {
+              "title": string,
+              "reason": string
+          }
+      ],
+      "open_questions": [string]
+  }

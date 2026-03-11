@@ -106,6 +106,7 @@ export type CliMessagesConfig = {
       implementer: string;
       plannerModel: string;
       implementerModel: string;
+      structured: string;
       verbose: string;
       scope: string;
       strictScope: string;
@@ -232,6 +233,7 @@ export type AppConfig = {
     plan: PromptTemplateConfig;
     impl: PromptTemplateConfig;
     review: PromptTemplateConfig;
+    refine: PromptTemplateConfig;
   };
   /** Default settings applied to runs. */
   defaults: DefaultsConfig;
