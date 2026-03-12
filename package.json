@@ -4,14 +4,14 @@
   "description": "TypeScript CLI foundation for an event-driven autonomous dev team runtime.",
   "type": "module",
   "bin": {
-    "devkit": "dist/main.js"
+    "devkit": "dist/runCli.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "dev": "tsx src/main.ts",
+    "dev": "tsx src/runCli.ts",
     "docs": "typedoc",
     "docs:watch": "typedoc --watch",
-    "start": "node dist/main.js",
+    "start": "node dist/runCli.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check": "npm run test && npm run typecheck"

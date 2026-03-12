@@ -1,19 +1,24 @@
-import { describe, expect, test } from "vitest";
-import { buildDag, computeWaves, parseStructuredRefinement } from "../src/scheduler.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { buildDag, computeWaves, parseStructuredRefinement, runTypecheck } from "../src/scheduler.js";
+import { runSubprocess } from "../src/subprocess.js";
+
+vi.mock("../src/subprocess.js", () => ({
+  runSubprocess: vi.fn()
+}));
+
+const runSubprocessMock = vi.mocked(runSubprocess);
 
 function refinementJson(tasks: unknown[]): string {
   return JSON.stringify({
     goal: "Parallel",
     vision_alignment: "Passt.",
     architecture_impact: {
-      files_current: 15,
-      files_after: 15,
       new_files: [],
       modified_files: ["src/pipeline.ts"],
-      loc_estimate: "+20 LOC",
-      call_depth_ok: true,
-      import_budget_ok: true,
-      budget_notes: "Im Budget."
+      summary: "Im Budget."
     },
     current_state: "Alt",
     target_state: "Neu",
@@ -27,6 +32,10 @@ function refinementJson(tasks: unknown[]): string {
 }
 
 describe("scheduler", () => {
+  beforeEach(() => {
+    runSubprocessMock.mockReset();
+  });
+
   test("parseStructuredRefinement vergibt fallback-ids", () => {
     const parsed = parseStructuredRefinement(refinementJson([
       { file: "src/a.ts", action: "create", description: "A" },
@@ -70,5 +79,17 @@ describe("scheduler", () => {
     expect(waves[0]?.map((task) => task.id)).toEqual(["task-1"]);
     expect(waves[1]?.map((task) => task.id)).toEqual(["task-2", "task-3"]);
     expect(waves[2]?.map((task) => task.id)).toEqual(["task-4"]);
+  });
+
+  test("runTypecheck ignoriert fehlendes npx in Nicht-Node-Umgebungen", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-scheduler-"));
+
+    try {
+      writeFileSync(join(cwd, "tsconfig.json"), '{"compilerOptions":{}}', "utf8");
+      runSubprocessMock.mockRejectedValue(new Error("spawn npx ENOENT"));
+      await expect(runTypecheck(cwd)).resolves.toBe("");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

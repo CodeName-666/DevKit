@@ -9,6 +9,7 @@ cli:
       history: "history [--limit N] Run-Historie anzeigen"
       show: "show <run-id>       Run-Details anzeigen"
       retry: "retry <run-id>      Run erneut ausfuehren"
+      resume: "resume <run-id>     Fehlgeschlagenen Parallel-Run fortsetzen"
       diff: "diff <run-id>       Git-Diff des Runs anzeigen"
       batch: "batch <config.yaml> Batch-Tasks ausfuehren"
       rollback: "rollback <run-id>  Zu Pre-Run-Commit zuruecksetzen"
@@ -26,6 +27,7 @@ cli:
       parallel: "--parallel          Task-DAG parallel in Waves implementieren"
       concurrency: "--concurrency <n>   Maximal parallele Task-Runner"
       verbose: "--verbose           Vollstaendiger Agent-Output (statt kompakter Progress)"
+      skipTypecheck: "--skip-typecheck    Typecheck nach Parallel-Waves ueberspringen"
       scope: "--scope <pfad>      Nur diese Pfade duerfen geaendert werden"
       strictScope: "--strict-scope     Bei Scope-Verletzung Run abbrechen"
   errors:
@@ -54,6 +56,7 @@ cli:
     planOnly: "Plan erstellt: {{runId}}"
     implementOnly: "Implementierung gestartet fuer Run: {{runId}}"
     replanStarted: "Ueberarbeite Plan: {{runId}}"
+    resumeComplete: "Resume abgeschlossen fuer Run: {{runId}}"
 pipeline:
   status:
     runStarted: "[devkit] Run gestartet (ID: {{runId}})"

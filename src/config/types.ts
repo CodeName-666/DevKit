@@ -92,6 +92,7 @@ export type CliMessagesConfig = {
       history: string;
       show: string;
       retry: string;
+      resume: string;
       diff: string;
       batch: string;
       rollback: string;
@@ -110,6 +111,7 @@ export type CliMessagesConfig = {
       parallel: string;
       concurrency: string;
       verbose: string;
+      skipTypecheck: string;
       scope: string;
       strictScope: string;
     };
@@ -143,6 +145,7 @@ export type CliMessagesConfig = {
     planOnly: string;
     implementOnly: string;
     replanStarted: string;
+    resumeComplete: string;
   };
 };
 

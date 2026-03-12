@@ -8,11 +8,12 @@
  *
  * @see {@link ../src/runDir.js} for implementation
  */
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { createRunDir, formatTimestampId } from "../src/runDir.js";
+import { createRunDir, formatTimestampId, getResumableTasks, isResumableRun, resetTaskStatus, resetWaveStatus, resolveRunDir, type ParallelRunState } from "../src/runDir.js";
+import type { StructuredTask } from "../src/scheduler.js";
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -94,6 +95,46 @@ describe("runDir", () => {
       const second = createRunDir(cwd);
 
       expect(first.id).not.toBe(second.id);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("resume-helfer erkennen und resetten resumable tasks", () => {
+    const wave: StructuredTask[] = [
+      { id: "task-1", file: "src/a.ts", action: "modify", description: "A", depends_on: [] },
+      { id: "task-2", file: "src/b.ts", action: "modify", description: "B", depends_on: ["task-1"] }
+    ];
+    const state: ParallelRunState = {
+      concurrency: 2,
+      status: "partial",
+      waves: [{ index: 1, taskIds: ["task-1", "task-2"], status: "error", mergeStatus: "pending", typecheckStatus: "error", typecheckError: "boom" }],
+      tasks: [
+        { id: "task-1", file: "src/a.ts", action: "modify", description: "A", dependsOn: [], wave: 1, status: "success", changedFiles: ["src/a.ts"], durationMs: 5 },
+        { id: "task-2", file: "src/b.ts", action: "modify", description: "B", dependsOn: ["task-1"], wave: 1, status: "error", changedFiles: ["src/b.ts"], durationMs: 6, error: "kaputt" }
+      ]
+    };
+
+    expect(getResumableTasks(state, wave).map((task) => task.id)).toEqual(["task-2"]);
+    resetTaskStatus(state, ["task-2"]);
+    resetWaveStatus(state, 1);
+    expect(state.tasks[1]).toMatchObject({ status: "pending", changedFiles: [] });
+    expect(state.tasks[1]?.error).toBeUndefined();
+    expect(state.waves[0]).toMatchObject({ status: "pending", mergeStatus: "pending", typecheckStatus: "pending" });
+  });
+
+  test("isResumableRun prueft waves.json und fehlgeschlagene tasks", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-rundir-"));
+    const runDir = resolveRunDir(cwd, "2026-03-12_21-17-52");
+
+    try {
+      mkdirSync(runDir.basePath, { recursive: true });
+      expect(isResumableRun(runDir)).toEqual({ resumable: false, reason: "Resume ist nur fuer Parallel-Runs mit waves.json moeglich." });
+      writeFileSync(runDir.refinementPath, "{}", "utf8");
+      writeFileSync(runDir.wavesPath, JSON.stringify({ concurrency: 1, status: "success", waves: [], tasks: [{ id: "task-1", status: "success" }] }), "utf8");
+      expect(isResumableRun(runDir)).toEqual({ resumable: false, reason: "Keine fehlgeschlagenen oder uebersprungenen Tasks zum Fortsetzen." });
+      writeFileSync(runDir.wavesPath, JSON.stringify({ concurrency: 1, status: "partial", waves: [], tasks: [{ id: "task-1", status: "error" }] }), "utf8");
+      expect(isResumableRun(runDir)).toEqual({ resumable: true });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

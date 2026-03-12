@@ -197,6 +197,34 @@ export function getBlockedDependency(task: StructuredTask, state: ParallelRunSta
   return dependencyId ? `abhaengig von ${dependencyId}` : "";
 }
 
+export function getResumableTasks(state: ParallelRunState, wave: StructuredTask[]): StructuredTask[] { return wave.filter((task) => { const record = getParallelTaskRecord(state, task.id); return (record.status === "error" || record.status === "skipped") && getBlockedDependency(task, state) === ""; }); }
+
+export function resetTaskStatus(state: ParallelRunState, taskIds: string[]): void {
+  taskIds.forEach((taskId) => {
+    const record = getParallelTaskRecord(state, taskId);
+    record.status = "pending";
+    record.changedFiles = [];
+    delete record.durationMs;
+    delete record.error;
+  });
+}
+
+export function resetWaveStatus(state: ParallelRunState, waveNumber: number): void {
+  const wave = state.waves[waveNumber - 1];
+  if (!wave) return;
+  wave.status = "pending"; wave.mergeStatus = "pending"; wave.typecheckStatus = "pending";
+  delete wave.mergeError;
+  delete wave.typecheckError;
+}
+
+export function isResumableRun(runDir: RunDir): { resumable: boolean; reason?: string } {
+  if (!existsSync(runDir.wavesPath)) return { resumable: false, reason: "Resume ist nur fuer Parallel-Runs mit waves.json moeglich." };
+  if (!existsSync(runDir.refinementPath)) return { resumable: false, reason: "Resume braucht refinement.json." };
+  const state = readParallelState(runDir);
+  if (!state) return { resumable: false, reason: "waves.json konnte nicht gelesen werden." };
+  return state.tasks.some((task) => task.status === "error" || task.status === "skipped") ? { resumable: true } : { resumable: false, reason: "Keine fehlgeschlagenen oder uebersprungenen Tasks zum Fortsetzen." };
+}
+
 export function markPendingParallelTasks(state: ParallelRunState, fromWave: number, details: string): void {
   let waveIndex = fromWave;
   while (waveIndex < state.waves.length) {

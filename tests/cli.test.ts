@@ -13,19 +13,24 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { runParallelImplementPhase, runPipeline, runPlanPhase } from "../src/pipeline.js";
+import { runParallelImplementPhase, runPipeline, runPlanPhase, runResumePhase } from "../src/pipeline.js";
 import { runCli } from "../src/runCli.js";
 import { resolveRunDir } from "../src/runDir.js";
 
 vi.mock("../src/pipeline.js", () => ({
+  runBatch: vi.fn(),
+  runImplementPhase: vi.fn(),
   runPipeline: vi.fn(),
   runPlanPhase: vi.fn(),
-  runParallelImplementPhase: vi.fn()
+  runParallelImplementPhase: vi.fn(),
+  runReplanPhase: vi.fn(),
+  runResumePhase: vi.fn()
 }));
 
 const runPipelineMock = vi.mocked(runPipeline);
 const runPlanPhaseMock = vi.mocked(runPlanPhase);
 const runParallelImplementPhaseMock = vi.mocked(runParallelImplementPhase);
+const runResumePhaseMock = vi.mocked(runResumePhase);
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
 
@@ -34,6 +39,7 @@ describe("runCli", () => {
     runPipelineMock.mockReset();
     runPlanPhaseMock.mockReset();
     runParallelImplementPhaseMock.mockReset();
+    runResumePhaseMock.mockReset();
   });
 
   test("shows help when no command is provided", async () => {
@@ -42,6 +48,7 @@ describe("runCli", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("Usage: devkit");
     expect(result.stdout).toContain("run <aufgabe>");
+    expect(result.stdout).toContain("resume <run-id>");
     expect(result.stdout).toContain("--verbose");
     expect(result.stderr).toBe("");
   });
@@ -278,6 +285,38 @@ describe("runCli", () => {
       expect(runParallelImplementPhaseMock).toHaveBeenCalledWith(expect.objectContaining({
         runId: "test-run",
         concurrency: 2
+      }));
+    } finally {
+      process.chdir(previousCwd);
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("resume ruft runResumePhase mit skip-typecheck auf", async () => {
+    runResumePhaseMock.mockResolvedValue({
+      success: true,
+      runId: "test-run",
+      planPath: "/tmp/plan.md"
+    });
+
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-cli-"));
+    const previousCwd = process.cwd();
+    const runDir = resolveRunDir(cwd, "test-run");
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(runDir.planPath, "# Plan\n", "utf8");
+    writeFileSync(runDir.wavesPath, JSON.stringify({ concurrency: 2, status: "partial", waves: [], tasks: [{ id: "task-1", status: "success" }, { id: "task-2", status: "error" }] }), "utf8");
+
+    try {
+      process.chdir(cwd);
+      const result = await runCli(["resume", "test-run", "--concurrency", "2", "--skip-typecheck"]);
+
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain("Resume abgeschlossen");
+      expect(result.stdout).toContain("1/2 Tasks erfolgreich.");
+      expect(runResumePhaseMock).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "test-run",
+        concurrency: 2,
+        skipTypecheck: true
       }));
     } finally {
       process.chdir(previousCwd);

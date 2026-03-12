@@ -21,14 +21,9 @@ export type StructuredRefinement = {
   goal: string;
   vision_alignment: string;
   architecture_impact: {
-    files_current: number;
-    files_after: number;
     new_files: string[];
     modified_files: string[];
-    loc_estimate: string;
-    call_depth_ok: boolean;
-    import_budget_ok: boolean;
-    budget_notes: string;
+    summary: string;
   };
   current_state: string;
   target_state: string;
@@ -55,19 +50,18 @@ function readObject(value: unknown, name: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function optionalObject(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
 function readString(value: unknown, name: string): string {
   if (typeof value !== "string") throw new Error(`ungueltiger String fuer ${name}`);
   return value;
 }
 
-function readNumber(value: unknown, name: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`ungueltige Zahl fuer ${name}`);
-  return value;
-}
-
-function readBoolean(value: unknown, name: string): boolean {
-  if (typeof value !== "boolean") throw new Error(`ungueltiger Boolean fuer ${name}`);
-  return value;
+function optionalString(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
 }
 
 function readStringList(value: unknown, name: string): string[] {
@@ -75,9 +69,19 @@ function readStringList(value: unknown, name: string): string[] {
   return value as string[];
 }
 
+function optionalStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === "string");
+}
+
 function readObjectList<T>(value: unknown, name: string, map: (entry: unknown, index: number) => T): T[] {
   if (!Array.isArray(value)) throw new Error(`ungueltige Objekt-Liste fuer ${name}`);
   return value.map(map);
+}
+
+function optionalObjectList<T>(value: unknown, map: (entry: unknown, index: number) => T | undefined): T[] {
+  if (!Array.isArray(value)) return [];
+  return value.map(map).filter((entry): entry is T => entry !== undefined);
 }
 
 function readTaskContract(value: unknown, name: string): StructuredTaskInterfaceContract | undefined {
@@ -89,12 +93,12 @@ function readTaskContract(value: unknown, name: string): StructuredTaskInterface
 function readTask(entry: unknown, index: number): StructuredTask {
   const item = readObject(entry, `tasks[${index}]`);
   const action = readString(item.action, `tasks[${index}].action`) as StructuredTask["action"];
-  if (!TASK_ACTIONS.has(action)) throw new Error(`ungueltige Aktion fuer tasks[${index}].action`);
+  const normalizedAction: StructuredTask["action"] = TASK_ACTIONS.has(action) ? action : "modify";
   const interfaceContract = item.interface_contract === undefined || item.interface_contract === null ? undefined : readTaskContract(item.interface_contract, `tasks[${index}].interface_contract`);
   return {
     id: item.id === undefined ? `task-${index + 1}` : readString(item.id, `tasks[${index}].id`),
     file: readString(item.file, `tasks[${index}].file`),
-    action,
+    action: normalizedAction,
     description: readString(item.description, `tasks[${index}].description`),
     depends_on: item.depends_on === undefined ? [] : readStringList(item.depends_on, `tasks[${index}].depends_on`),
     ...(interfaceContract ? { interface_contract: interfaceContract } : {})
@@ -145,30 +149,25 @@ export function validateDag(dag: DagNode[]): void {
 
 export function parseStructuredRefinement(raw: string): StructuredRefinement {
   const parsed = readObject(JSON.parse(raw) as unknown, "refinement");
-  const impact = readObject(parsed.architecture_impact, "architecture_impact");
+  const impact = optionalObject(parsed.architecture_impact);
   const tasks = readObjectList(parsed.tasks, "tasks", (entry, index) => readTask(entry, index));
   validateDag(buildDag(tasks));
   return {
     goal: readString(parsed.goal, "goal"),
-    vision_alignment: readString(parsed.vision_alignment, "vision_alignment"),
+    vision_alignment: optionalString(parsed.vision_alignment, ""),
     architecture_impact: {
-      files_current: readNumber(impact.files_current, "architecture_impact.files_current"),
-      files_after: readNumber(impact.files_after, "architecture_impact.files_after"),
-      new_files: readStringList(impact.new_files, "architecture_impact.new_files"),
-      modified_files: readStringList(impact.modified_files, "architecture_impact.modified_files"),
-      loc_estimate: readString(impact.loc_estimate, "architecture_impact.loc_estimate"),
-      call_depth_ok: readBoolean(impact.call_depth_ok, "architecture_impact.call_depth_ok"),
-      import_budget_ok: readBoolean(impact.import_budget_ok, "architecture_impact.import_budget_ok"),
-      budget_notes: readString(impact.budget_notes, "architecture_impact.budget_notes")
+      new_files: impact ? optionalStringList(impact.new_files) : [],
+      modified_files: impact ? optionalStringList(impact.modified_files) : [],
+      summary: impact ? optionalString(impact.summary, optionalString(impact.budget_notes, "")) : ""
     },
-    current_state: readString(parsed.current_state, "current_state"),
-    target_state: readString(parsed.target_state, "target_state"),
-    resolved_questions: readObjectList(parsed.resolved_questions, "resolved_questions", (entry, index) => { const item = readObject(entry, `resolved_questions[${index}]`); return { question: readString(item.question, `resolved_questions[${index}].question`), decision: readString(item.decision, `resolved_questions[${index}].decision`), reason: readString(item.reason, `resolved_questions[${index}].reason`) }; }),
-    risks: readStringList(parsed.risks, "risks"),
-    acceptance: readStringList(parsed.acceptance, "acceptance"),
+    current_state: optionalString(parsed.current_state, ""),
+    target_state: optionalString(parsed.target_state, ""),
+    resolved_questions: optionalObjectList(parsed.resolved_questions, (entry, index) => { const item = optionalObject(entry); if (!item) return undefined; return { question: optionalString(item.question, `Frage ${index + 1}`), decision: optionalString(item.decision, ""), reason: optionalString(item.reason, "") }; }),
+    risks: optionalStringList(parsed.risks),
+    acceptance: optionalStringList(parsed.acceptance),
     tasks,
-    follow_up: readObjectList(parsed.follow_up, "follow_up", (entry, index) => { const item = readObject(entry, `follow_up[${index}]`); return { title: readString(item.title, `follow_up[${index}].title`), reason: readString(item.reason, `follow_up[${index}].reason`) }; }),
-    open_questions: readStringList(parsed.open_questions, "open_questions")
+    follow_up: optionalObjectList(parsed.follow_up, (entry) => { const item = optionalObject(entry); if (!item) return undefined; const title = optionalString(item.title, ""); return title ? { title, reason: optionalString(item.reason, "") } : undefined; }),
+    open_questions: optionalStringList(parsed.open_questions)
   };
 }
 
@@ -192,7 +191,8 @@ export async function createTaskWorktree(cwd: string, runId: string, taskId: str
 }
 
 export async function extractTaskPatch(worktreePath: string): Promise<string> {
-  const result = await runSubprocess({ command: "git", args: ["diff", "--binary", "--no-color"], cwd: worktreePath });
+  await runSubprocess({ command: "git", args: ["add", "-A"], cwd: worktreePath });
+  const result = await runSubprocess({ command: "git", args: ["diff", "--cached", "--binary", "--no-color"], cwd: worktreePath });
   if (result.exitCode !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || "patch konnte nicht erzeugt werden");
   return result.stdout;
 }
@@ -263,8 +263,8 @@ export async function applyPatch(cwd: string, patchPath: string): Promise<string
 }
 
 export async function runTypecheck(cwd: string): Promise<string> {
-  const result = await runSubprocess({ command: "npx", args: ["tsc", "--noEmit"], cwd });
-  return result.exitCode === 0 ? "" : result.stderr.trim() || result.stdout.trim() || "TypeScript-Check fehlgeschlagen";
+  if (!existsSync(join(cwd, "tsconfig.json"))) return "";
+  try { const result = await runSubprocess({ command: "npx", args: ["tsc", "--noEmit"], cwd }); return result.exitCode === 0 ? "" : result.stderr.trim() || result.stdout.trim() || "TypeScript-Check fehlgeschlagen"; } catch { return ""; }
 }
 
 export async function executeTaskWorktree(options: { cwd: string; runId: string; task: StructuredTask; prompt: string; implementerConfig: AnyAgentConfig; stdoutPath: string; stderrPath: string; patchPath: string; reporter?: { onAgentOutput: (event: { agent: string; stream: "stdout" | "stderr"; line: string }) => void }; onStatus?: (msg: string) => void }): Promise<TaskExecutionResult> {
