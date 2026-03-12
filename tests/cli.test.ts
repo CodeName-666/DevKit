@@ -8,18 +8,24 @@
  *
  * @see {@link ../src/runCli.js} for implementation
  */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { runPipeline, runPlanPhase } from "../src/pipeline.js";
+import { runParallelImplementPhase, runPipeline, runPlanPhase } from "../src/pipeline.js";
 import { runCli } from "../src/runCli.js";
+import { resolveRunDir } from "../src/runDir.js";
 
 vi.mock("../src/pipeline.js", () => ({
   runPipeline: vi.fn(),
-  runPlanPhase: vi.fn()
+  runPlanPhase: vi.fn(),
+  runParallelImplementPhase: vi.fn()
 }));
 
 const runPipelineMock = vi.mocked(runPipeline);
 const runPlanPhaseMock = vi.mocked(runPlanPhase);
+const runParallelImplementPhaseMock = vi.mocked(runParallelImplementPhase);
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
 
@@ -27,6 +33,7 @@ describe("runCli", () => {
   beforeEach(() => {
     runPipelineMock.mockReset();
     runPlanPhaseMock.mockReset();
+    runParallelImplementPhaseMock.mockReset();
   });
 
   test("shows help when no command is provided", async () => {
@@ -201,6 +208,39 @@ describe("runCli", () => {
     );
   });
 
+  test("run mit --parallel ohne --structured gibt fehler", async () => {
+    const result = await runCli(["run", "Task", "--parallel"]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("--parallel erfordert --structured");
+    expect(runPipelineMock).not.toHaveBeenCalled();
+  });
+
+  test("run mit --structured --parallel --concurrency uebergibt optionen", async () => {
+    runPipelineMock.mockResolvedValue({
+      success: true,
+      runId: "test-run",
+      planPath: "/tmp/plan.md"
+    });
+
+    await runCli(["run", "Task", "--structured", "--parallel", "--concurrency", "4"]);
+
+    expect(runPipelineMock).toHaveBeenCalledWith(
+      "Task",
+      process.cwd(),
+      expect.any(Object),
+      expect.any(Function),
+      expect.objectContaining({ structured: true, parallel: true, concurrency: 4 })
+    );
+  });
+
+  test("run mit ungueltigem concurrency-wert gibt fehler", async () => {
+    const result = await runCli(["run", "Task", "--structured", "--parallel", "--concurrency", "0"]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Ungueltiger Wert fuer --concurrency");
+  });
+
   test("plan mit --structured ruft runPlanPhase mit structured flag auf", async () => {
     runPlanPhaseMock.mockResolvedValue({
       success: true,
@@ -215,6 +255,34 @@ describe("runCli", () => {
       task: "Task",
       structured: true
     }));
+  });
+
+  test("implement mit --parallel ruft parallelen runner auf", async () => {
+    runParallelImplementPhaseMock.mockResolvedValue({
+      success: true,
+      runId: "test-run",
+      planPath: "/tmp/plan.md"
+    });
+
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-cli-"));
+    const previousCwd = process.cwd();
+    const runDir = resolveRunDir(cwd, "test-run");
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(runDir.planPath, "# Plan\n", "utf8");
+
+    try {
+      process.chdir(cwd);
+      const result = await runCli(["implement", "test-run", "--parallel", "--concurrency", "2"]);
+
+      expect(result.code).toBe(0);
+      expect(runParallelImplementPhaseMock).toHaveBeenCalledWith(expect.objectContaining({
+        runId: "test-run",
+        concurrency: 2
+      }));
+    } finally {
+      process.chdir(previousCwd);
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   test("run ohne --planner-model Wert gibt Fehler", async () => {

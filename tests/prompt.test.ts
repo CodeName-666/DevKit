@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "vitest";
 import { buildImplPrompt, buildPlanPrompt, buildStructuredPlanPrompt } from "../src/pipelinePhases.js";
+import { buildTaskImplPrompt } from "../src/pipelinePhases.js";
 
 describe("prompt", () => {
   test("buildPlanPrompt enthaelt die User-Aufgabe", () => {
@@ -63,5 +64,28 @@ describe("prompt", () => {
 
     expect(prompt).toContain("src/config.ts");
     expect(prompt).toContain("export const x = 1;");
+  });
+
+  test("buildStructuredPlanPrompt rendert parallel-regeln", () => {
+    const prompt = buildStructuredPlanPrompt("Config Validation", 15, [], true);
+    expect(prompt).toContain("Additional rules for parallel execution");
+  });
+
+  test("buildTaskImplPrompt enthaelt task-contracts", () => {
+    const prompt = buildTaskImplPrompt("/tmp/plan.md", "/tmp/refinement.json", {
+      id: "task-2",
+      file: "src/validators.ts",
+      action: "create",
+      description: "Validator bauen",
+      depends_on: ["task-1"],
+      interface_contract: {
+        exports: ["validate(input: RawConfig): ValidConfig"],
+        imports: ["src/types.ts#RawConfig", "src/types.ts#ValidConfig"]
+      }
+    });
+
+    expect(prompt).toContain("Task-ID: task-2");
+    expect(prompt).toContain("validate(input: RawConfig): ValidConfig");
+    expect(prompt).toContain("src/types.ts#RawConfig");
   });
 });

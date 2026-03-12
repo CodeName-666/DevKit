@@ -1,52 +1,114 @@
 /**
- * @fileoverview Run directory creation helpers.
+ * @fileoverview Run directory and manifest helpers.
  *
- * This module derives a timestamped run directory layout from configuration
- * so pipeline runs can persist plans, configs, and agent output predictably.
- *
- * @module runDir
- * @packageDocumentation
+ * This module resolves the persisted file layout for a DevKit run and
+ * stores lightweight metadata used by CLI history, diff, and rollback flows.
  */
-import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { getConfig } from "./config/loader.js";
+import type { StructuredRefinement, StructuredTask } from "./scheduler.js";
+import { runSubprocess, type SubprocessResult } from "./subprocess.js";
 
-/**
- * Resolved paths for a single DevKit run directory.
- */
 export type RunDir = {
-  /** Timestamp-based identifier used as the directory name. */
   id: string;
-  /** Absolute path to the run directory. */
   basePath: string;
-  /** Path to the plan output file. */
   planPath: string;
-  /** Path to the structured refinement output file. */
   refinementPath: string;
-  /** Path to the resolved configuration snapshot. */
   configPath: string;
-  /** Path to the planner stdout capture. */
   plannerStdoutPath: string;
-  /** Path to the planner stderr capture. */
   plannerStderrPath: string;
-  /** Path to the implementer stdout capture. */
   implementerStdoutPath: string;
-  /** Path to the implementer stderr capture. */
   implementerStderrPath: string;
+  tasksPath: string;
+  wavesPath: string;
+  mergeLogPath: string;
 };
 
-/**
- * Zero-pads date fields for stable timestamp formatting.
- */
+export type RunEntry = {
+  runId: string;
+  task: string;
+  status: "success" | "partial" | "error" | "aborted";
+  startedAt: string;
+  completedAt: string;
+  planPath: string;
+  refinementPath?: string;
+  gitCommitBefore: string;
+  gitCommitAfter?: string;
+};
+
+export type RunManifest = { runs: RunEntry[] };
+export type TaskRunStatus = "pending" | "running" | "success" | "error" | "skipped";
+export type ParallelTaskRecord = {
+  id: string;
+  file: string;
+  action: string;
+  description: string;
+  dependsOn: string[];
+  wave: number;
+  status: TaskRunStatus;
+  changedFiles: string[];
+  durationMs?: number;
+  error?: string;
+};
+export type ParallelWaveRecord = {
+  index: number;
+  taskIds: string[];
+  status: "pending" | "success" | "partial" | "error";
+  mergeStatus: "pending" | "success" | "error";
+  mergeError?: string;
+  typecheckStatus?: "pending" | "success" | "error";
+  typecheckError?: string;
+};
+export type ParallelRunState = {
+  concurrency: number;
+  status: "success" | "partial" | "error";
+  waves: ParallelWaveRecord[];
+  tasks: ParallelTaskRecord[];
+};
+export type TaskArtifacts = {
+  basePath: string;
+  stdoutPath: string;
+  stderrPath: string;
+  patchPath: string;
+};
+
 function pad(value: number): string {
   return value.toString().padStart(2, "0");
 }
 
-/**
- * Substitutes a timestamp token using the provided date.
- */
-function replaceTimestampToken(token: string, date: Date): string {
-  const map: Record<string, string> = {
+function buildRunDir(cwd: string, runId: string): RunDir {
+  const paths = getConfig().paths;
+  const basePath = resolve(cwd, paths.runDirectory.base, paths.runDirectory.subdir, runId);
+  return {
+    id: runId,
+    basePath,
+    planPath: join(basePath, paths.files.plan),
+    refinementPath: join(basePath, paths.files.refinement),
+    configPath: join(basePath, paths.files.config),
+    plannerStdoutPath: join(basePath, paths.files.plannerStdout),
+    plannerStderrPath: join(basePath, paths.files.plannerStderr),
+    implementerStdoutPath: join(basePath, paths.files.implementerStdout),
+    implementerStderrPath: join(basePath, paths.files.implementerStderr),
+    tasksPath: join(basePath, "tasks"),
+    wavesPath: join(basePath, "waves.json"),
+    mergeLogPath: join(basePath, "merge-log.txt")
+  };
+}
+
+function getManifestPath(cwd = process.cwd()): string {
+  return resolve(cwd, getConfig().paths.manifest);
+}
+
+export function formatTimestampId(date: Date = new Date()): string {
+  const format = getConfig().paths.runDirectory.timestampFormat;
+  const values: Record<string, string> = {
     YYYY: String(date.getFullYear()),
     MM: pad(date.getMonth() + 1),
     DD: pad(date.getDate()),
@@ -54,83 +116,153 @@ function replaceTimestampToken(token: string, date: Date): string {
     mm: pad(date.getMinutes()),
     ss: pad(date.getSeconds())
   };
-
-  return map[token] ?? token;
+  return format.replace(/YYYY|MM|DD|HH|mm|ss/g, (token) => values[token] ?? token);
 }
 
-/**
- * Formats a run identifier based on the configured timestamp format.
- *
- * @param date - Optional date override for deterministic formatting.
- * @returns A timestamp string suitable for directory naming.
- */
-export function formatTimestampId(date: Date = new Date()): string {
-  const format = getConfig().paths.runDirectory.timestampFormat;
-  return format.replace(/YYYY|MM|DD|HH|mm|ss/g, (token) =>
-    replaceTimestampToken(token, date)
-  );
-}
-
-/**
- * Creates a new run directory and returns all derived paths.
- *
- * @param cwd - Project root used to resolve the run directory.
- * @returns The resolved run directory paths.
- */
 export function createRunDir(cwd: string): RunDir {
-  const paths = getConfig().paths;
-  const id = formatTimestampId();
-  const basePath = resolve(cwd, paths.runDirectory.base, paths.runDirectory.subdir, id);
-  const planPath = join(basePath, paths.files.plan);
-  const refinementPath = join(basePath, paths.files.refinement);
-  const configPath = join(basePath, paths.files.config);
-  const plannerStdoutPath = join(basePath, paths.files.plannerStdout);
-  const plannerStderrPath = join(basePath, paths.files.plannerStderr);
-  const implementerStdoutPath = join(basePath, paths.files.implementerStdout);
-  const implementerStderrPath = join(basePath, paths.files.implementerStderr);
+  const runDir = buildRunDir(cwd, formatTimestampId());
+  mkdirSync(runDir.basePath, { recursive: true });
+  return runDir;
+}
 
-  mkdirSync(basePath, { recursive: true });
+export function resolveRunDir(cwd: string, runId: string): RunDir {
+  return buildRunDir(cwd, runId);
+}
 
+export function resolveTaskArtifacts(runDir: RunDir, taskId: string): TaskArtifacts {
+  const basePath = join(runDir.tasksPath, taskId);
   return {
-    id,
     basePath,
-    planPath,
-    refinementPath,
-    configPath,
-    plannerStdoutPath,
-    plannerStderrPath,
-    implementerStdoutPath,
-    implementerStderrPath
+    stdoutPath: join(basePath, "stdout.txt"),
+    stderrPath: join(basePath, "stderr.txt"),
+    patchPath: join(basePath, "patch.diff")
   };
 }
 
-/**
- * Resolves paths for an existing run directory without creating it.
- *
- * @param cwd - Project root used to resolve the run directory.
- * @param runId - Run identifier to resolve.
- * @returns The resolved run directory paths.
- */
-export function resolveRunDir(cwd: string, runId: string): RunDir {
-  const paths = getConfig().paths;
-  const basePath = resolve(cwd, paths.runDirectory.base, paths.runDirectory.subdir, runId);
-  const planPath = join(basePath, paths.files.plan);
-  const refinementPath = join(basePath, paths.files.refinement);
-  const configPath = join(basePath, paths.files.config);
-  const plannerStdoutPath = join(basePath, paths.files.plannerStdout);
-  const plannerStderrPath = join(basePath, paths.files.plannerStderr);
-  const implementerStdoutPath = join(basePath, paths.files.implementerStdout);
-  const implementerStderrPath = join(basePath, paths.files.implementerStderr);
+export function ensureTaskArtifacts(runDir: RunDir, taskId: string): TaskArtifacts {
+  const artifacts = resolveTaskArtifacts(runDir, taskId);
+  mkdirSync(artifacts.basePath, { recursive: true });
+  return artifacts;
+}
 
+export function loadManifest(cwd = process.cwd()): RunManifest {
+  const manifestPath = getManifestPath(cwd);
+  if (!existsSync(manifestPath)) return { runs: [] };
+  return JSON.parse(readFileSync(manifestPath, "utf8")) as RunManifest;
+}
+
+export function saveRun(run: RunEntry, cwd = process.cwd()): void {
+  const manifestPath = getManifestPath(cwd);
+  const manifest = loadManifest(cwd);
+  const existingIndex = manifest.runs.findIndex((entry) => entry.runId === run.runId);
+  if (existingIndex >= 0) manifest.runs[existingIndex] = run;
+  else manifest.runs.push(run);
+  mkdirSync(dirname(manifestPath), { recursive: true });
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), "utf8");
+}
+
+export function getRun(runId: string, cwd = process.cwd()): RunEntry | undefined {
+  return loadManifest(cwd).runs.find((entry) => entry.runId === runId);
+}
+
+export function writeParallelState(runDir: RunDir, state: ParallelRunState): void {
+  writeFileSync(runDir.wavesPath, JSON.stringify(state, null, 2), "utf8");
+}
+
+export function readParallelState(runDir: RunDir): ParallelRunState | null {
+  if (!existsSync(runDir.wavesPath)) return null;
+  return JSON.parse(readFileSync(runDir.wavesPath, "utf8")) as ParallelRunState;
+}
+
+export function createParallelState(refinement: StructuredRefinement, waves: StructuredTask[][], concurrency: number): ParallelRunState {
   return {
-    id: runId,
-    basePath,
-    planPath,
-    refinementPath,
-    configPath,
-    plannerStdoutPath,
-    plannerStderrPath,
-    implementerStdoutPath,
-    implementerStderrPath
+    concurrency,
+    status: "success",
+    waves: waves.map((tasks, index) => ({ index: index + 1, taskIds: tasks.map((task) => task.id), status: "pending", mergeStatus: "pending", typecheckStatus: "pending" })),
+    tasks: waves.flatMap((tasks, waveIndex) => tasks.map((task) => ({ id: task.id, file: task.file, action: task.action, description: task.description, dependsOn: task.depends_on, wave: waveIndex + 1, status: "pending", changedFiles: [] })))
   };
+}
+
+export function getParallelTaskRecord(state: ParallelRunState, taskId: string): ParallelTaskRecord {
+  const record = state.tasks.find((entry) => entry.id === taskId);
+  if (!record) throw new Error(`Task fehlt im Parallel-State: ${taskId}`);
+  return record;
+}
+
+export function getBlockedDependency(task: StructuredTask, state: ParallelRunState): string {
+  const dependencyId = task.depends_on.find((currentId) => {
+    const dependency = getParallelTaskRecord(state, currentId);
+    return dependency.status === "error" || dependency.status === "skipped";
+  });
+  return dependencyId ? `abhaengig von ${dependencyId}` : "";
+}
+
+export function markPendingParallelTasks(state: ParallelRunState, fromWave: number, details: string): void {
+  let waveIndex = fromWave;
+  while (waveIndex < state.waves.length) {
+    const wave = state.waves[waveIndex];
+    wave?.taskIds.forEach((taskId) => {
+      const record = getParallelTaskRecord(state, taskId);
+      if (record.status === "pending") {
+        record.status = "skipped";
+        record.error = details;
+      }
+    });
+    if (wave && wave.status === "pending") wave.status = "error";
+    waveIndex += 1;
+  }
+}
+
+export function finalizeParallelStatus(state: ParallelRunState): ParallelRunState["status"] {
+  const hasError = state.tasks.some((task) => task.status === "error" || task.status === "skipped") || state.waves.some((wave) => wave.mergeStatus === "error" || wave.typecheckStatus === "error");
+  const hasSuccess = state.tasks.some((task) => task.status === "success");
+  return hasError ? hasSuccess ? "partial" : "error" : "success";
+}
+
+function formatParallelDetails(state: ParallelRunState): string[] {
+  const lines = [`Parallel-Status: ${state.status}`, `Concurrency: ${state.concurrency}`];
+  state.waves.forEach((wave) => {
+    lines.push(`Wave ${wave.index}: ${wave.status} | merge=${wave.mergeStatus} | tsc=${wave.typecheckStatus ?? "n/a"}`);
+    state.tasks.filter((task) => task.wave === wave.index).forEach((task) => lines.push(`  - ${task.id} (${task.file}) ${task.status}${task.durationMs !== undefined ? ` ${Math.max(1, Math.round(task.durationMs / 1000))}s` : ""}${task.error ? ` - ${task.error}` : ""}`));
+  });
+  return lines;
+}
+
+export function formatRunDetails(run: RunEntry, cwd = process.cwd()): string {
+  const runDir = resolveRunDir(cwd, run.runId);
+  const planPath = run.planPath && existsSync(run.planPath) ? run.planPath : runDir.planPath;
+  const refinementPath = run.refinementPath && existsSync(run.refinementPath) ? run.refinementPath : existsSync(runDir.refinementPath) ? runDir.refinementPath : "";
+  const planContent = existsSync(planPath) ? readFileSync(planPath, "utf8") : "<keine plan.md gefunden>";
+  const refinementContent = refinementPath ? readFileSync(refinementPath, "utf8") : "";
+  const configContent = existsSync(runDir.configPath) ? readFileSync(runDir.configPath, "utf8") : "<keine config gefunden>";
+  const parallelState = readParallelState(runDir);
+  const mergeLog = existsSync(runDir.mergeLogPath) ? readFileSync(runDir.mergeLogPath, "utf8").trim() : "";
+  return [`Run-ID: ${run.runId}`, `Task: ${run.task}`, `Status: ${run.status}`, `Started: ${run.startedAt}`, `Completed: ${run.completedAt}`, `Plan: ${planPath}`, ...(refinementPath ? [`Refinement: ${refinementPath}`] : []), "", "--- Plan ---", planContent, "", ...(refinementPath ? ["--- Refinement ---", refinementContent, ""] : []), ...(parallelState ? ["--- Parallel ---", ...formatParallelDetails(parallelState), ""] : []), ...(mergeLog ? ["--- Merge Log ---", mergeLog, ""] : []), "--- Config ---", configContent, ""].join("\n");
+}
+
+export function appendMergeLog(runDir: RunDir, message: string): void {
+  appendFileSync(runDir.mergeLogPath, `${message}\n`, "utf8");
+}
+
+export async function getRunDiff(run: RunEntry, cwd = process.cwd()): Promise<SubprocessResult> {
+  const range = run.gitCommitAfter ? `${run.gitCommitBefore}..${run.gitCommitAfter}` : run.gitCommitBefore;
+  return runSubprocess({ command: "git", args: ["diff", range], cwd });
+}
+
+export async function hasUncommittedChanges(cwd = process.cwd()): Promise<boolean> {
+  const result = await runSubprocess({
+    command: "git",
+    args: ["status", "--porcelain", "--untracked-files=all"],
+    cwd
+  });
+  return result.exitCode === 0 && result.stdout.trim() !== "";
+}
+
+export async function getGitHead(cwd = process.cwd()): Promise<string> {
+  const result = await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd });
+  return result.exitCode === 0 ? result.stdout.trim() : "";
+}
+
+export async function resetToCommit(commit: string, cwd = process.cwd()): Promise<SubprocessResult> {
+  return runSubprocess({ command: "git", args: ["reset", "--hard", commit], cwd });
 }

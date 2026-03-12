@@ -28,6 +28,22 @@ template: |
   8. Suggest concrete tasks
   9. If follow-up work is obvious, define it separately
 
+  Rules for structured tasks:
+  - Every task must have a stable `id`
+  - Every task must include `depends_on` (use [] when no dependency exists)
+  - Use exactly one file per task
+  - Keep dependencies minimal and acyclic
+  - If task B imports or tests code from task A, task B must depend on task A
+  - Add `interface_contract.exports` for symbols/signatures the task provides
+  - Add `interface_contract.imports` for symbols/signatures the task needs (`datei#symbol`)
+
+  {{#hasParallel}}
+  Additional rules for parallel execution:
+  - Prefer early waves for types/interfaces and foundational files
+  - Tests depend on the implementation task they verify
+  - Avoid redundant dependencies: if A -> B -> C, do not also set C -> A
+  {{/hasParallel}}
+
   Feature request:
   {{task}}
 
@@ -77,9 +93,15 @@ template: |
       "acceptance": [string],
       "tasks": [
           {
+              "id": string,
               "file": string,
               "action": string,
-              "description": string
+              "description": string,
+              "depends_on": [string],
+              "interface_contract": {
+                  "exports": [string],
+                  "imports": [string]
+              }
           }
       ],
       "follow_up": [

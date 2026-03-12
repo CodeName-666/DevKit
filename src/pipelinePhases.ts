@@ -1,19 +1,20 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createAgent } from "./agents/index.js";
-import { getConfig, parseStructuredRefinement, renderConfigTemplate, renderStructuredPlanMarkdown } from "./config/loader.js";
+import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import { resolveContext, type ContextFile } from "./context.js";
 import { createRunDir, formatTimestampId, resolveRunDir } from "./runDir.js";
-import { runSubprocess, type SubprocessResult } from "./subprocess.js";
+import { extractChangedFiles, findScopeViolations, formatScopeViolation, parseStructuredRefinement, renderStructuredPlanMarkdown, readGitStatusSnapshot, type StructuredTask } from "./scheduler.js";
 type RoleConfig = ReturnType<typeof getConfig>["defaults"]["roles"];
 type PipelineConfig = { roles: RoleConfig };
 type PlanTemplate = { name: string; sections: string[]; criteria: string[] };
-type ProgressReporter = { startPhase: (label: string) => void; endPhase: () => void; onAgentOutput: (event: { agent: string; stream: "stdout" | "stderr"; line: string }) => void; dispose: () => void };
-export type PipelineResult = { success: boolean; runId: string; planPath: string; refinementPath?: string; error?: string };
+type StepResult = { exitCode: number; stdout: string; stderr: string };
+type ProgressReporter = { startPhase: (label: string) => void; endPhase: () => void; onAgentOutput: (event: { agent: string; stream: "stdout" | "stderr"; line: string }) => void; startWave?: (index: number, total: number) => void; finishParallelTask?: (event: { taskId: string; file: string; status: "success" | "error" | "skipped"; durationMs?: number; details?: string }) => void; finishWave?: (event: { index: number; total: number; status: "success" | "partial" | "error"; details?: string }) => void; dispose: () => void };
+export type PipelineResult = { success: boolean; status?: "success" | "partial" | "error"; runId: string; planPath: string; refinementPath?: string; error?: string };
 export type PlanResult = PipelineResult;
 export type ImplementResult = PipelineResult & { changedFiles?: string[]; scopeViolations?: string[] };
 export type ReplanResult = PipelineResult;
-export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig | undefined; contextPaths?: string[] | undefined; template?: PlanTemplate | undefined; structured?: boolean | undefined; dryRun?: boolean | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
+export type PlanOptions = { task: string; cwd: string; config?: PipelineConfig | undefined; contextPaths?: string[] | undefined; template?: PlanTemplate | undefined; structured?: boolean | undefined; parallel?: boolean | undefined; dryRun?: boolean | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
 export type ImplementOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; scopePaths?: string[] | undefined; strictScope?: boolean | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
 export type ReplanOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; feedback?: string | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
 export type ReviewResult = { success: boolean; passed: boolean; criteria: Array<{ name: string; status: "pass" | "fail"; details: string }> };
@@ -32,7 +33,7 @@ function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
   if (!drive || rest === undefined) return filePath;
   return `${drive.toUpperCase()}:\\${rest.replace(/\//g, "\\")}`;
 }
-function formatStepError(agent: string, result: SubprocessResult): string {
+function formatStepError(agent: string, result: StepResult): string {
   const errors = getConfig().messages.pipeline.errors;
   const details = result.stderr.trim() || result.stdout.trim() || errors.noOutput;
   return renderConfigTemplate(errors.stepFailed, { agent, exitCode: result.exitCode, details });
@@ -40,7 +41,7 @@ function formatStepError(agent: string, result: SubprocessResult): string {
 
 function formatDuration(ms: number): string { return `${Math.max(1, Math.round(ms / 1000))}s`; }
 
-function firstStatusLine(result: SubprocessResult): string {
+function firstStatusLine(result: StepResult): string {
   const noOutput = getConfig().messages.pipeline.errors.noOutput;
   const content = result.stderr.trim() || result.stdout.trim();
   if (content === "") return noOutput;
@@ -54,44 +55,15 @@ function emitLiveAgentOutput(agent: string, stream: "stdout" | "stderr", chunk: 
   if (!onStatus && !reporter) return;
   chunk.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "").forEach((line) => reporter ? reporter.onAgentOutput({ agent, stream, line }) : onStatus?.(`[${agent} ${stream}] ${line}`));
 }
-
-async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
-  if (!existsSync(join(cwd, ".git"))) return null;
-  const result = await runSubprocess({ command: "git", args: ["status", "--porcelain", "--untracked-files=all"], cwd });
-  if (result.exitCode !== 0) return null;
-  return result.stdout;
-}
-
-function extractChangedFiles(status: string | null): string[] {
-  if (!status) return [];
-  return status.split(/\r?\n/).filter(Boolean).map((line) => {
-    const entry = line.slice(3).trim();
-    const parts = entry.split(" -> ");
-    return parts[parts.length - 1] ?? entry;
-  });
-}
-function findScopeViolations(changedFiles: string[], scopePaths: string[], cwd: string): string[] {
-  if (scopePaths.length === 0) return [];
-  const scopes = scopePaths.map((scope) => resolve(cwd, scope).replace(/\\/g, "/"));
-  return changedFiles.filter((file) => {
-    const absoluteFile = resolve(cwd, file).replace(/\\/g, "/");
-    return !scopes.some((scope) => absoluteFile === scope || absoluteFile.startsWith(`${scope}/`));
-  });
-}
-function formatScopeViolation(violations: string[]): string {
-  if (violations.length === 0) return "";
-  const preview = violations.slice(0, 5).join(", ");
-  const suffix = violations.length > 5 ? ` (+${violations.length - 5} weitere)` : "";
-  return `Scope-Verletzung: ${preview}${suffix}`;
-}
 function countSourceFiles(cwd: string): number {
   const srcDir = resolve(cwd, "src");
   return existsSync(srcDir) ? readdirSync(srcDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".ts") && entry.name !== "index.ts").length : 0;
 }
 
 export function buildPlanPrompt(task: string, planPath: string, sections?: string[], contextFiles?: ContextFile[]): string { const planConfig = getConfig().prompts.plan; const resolvedSections = sections ?? planConfig.defaultSections ?? []; const files = contextFiles ?? []; return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections, hasContext: files.length > 0, contextFiles: files }); }
-export function buildStructuredPlanPrompt(task: string, filesCurrent: number, contextFiles?: ContextFile[]): string { const files = contextFiles ?? []; return renderConfigTemplate(getConfig().prompts.refine.template, { task, filesCurrent, hasContext: files.length > 0, contextFiles: files }); }
+export function buildStructuredPlanPrompt(task: string, filesCurrent: number, contextFiles?: ContextFile[], parallel?: boolean): string { const files = contextFiles ?? []; return renderConfigTemplate(getConfig().prompts.refine.template, { task, filesCurrent, parallel: Boolean(parallel), hasParallel: Boolean(parallel), hasContext: files.length > 0, contextFiles: files }); }
 export function buildImplPrompt(planPath: string, scopePaths?: string[], refinementPath?: string): string { const scopes = scopePaths ?? []; return renderConfigTemplate(getConfig().prompts.impl.template, { planPath, hasScope: scopes.length > 0, scopePaths: scopes, hasRefinement: Boolean(refinementPath), refinementPath }); }
+export function buildTaskImplPrompt(planPath: string, refinementPath: string, task: StructuredTask): string { const contract = task.interface_contract; return renderConfigTemplate(getConfig().prompts.taskImpl.template, { planPath, refinementPath, taskId: task.id, taskFile: task.file, taskAction: task.action, taskDescription: task.description, hasExports: Boolean(contract && contract.exports.length > 0), taskExports: contract?.exports ?? [], hasImports: Boolean(contract && contract.imports.length > 0), taskImports: contract?.imports ?? [] }); }
 export function buildReviewPrompt(planPath: string, diffOutput: string, criteria: string[]): string { return renderConfigTemplate(getConfig().prompts.review.template, { planPath, diffOutput, criteria }); }
 function emitDryRun(prompt: string, config: PipelineConfig, command: string): void { process.stdout.write("=== PLANNER PROMPT ===\n"); process.stdout.write(`${prompt}\n`); process.stdout.write("=== CONFIG ===\n"); process.stdout.write(`${JSON.stringify(config, null, 2)}\n`); process.stdout.write("=== AGENT COMMAND ===\n"); process.stdout.write(`${command}\n`); }
 
@@ -113,7 +85,7 @@ export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
     const plannerPlanPath = adaptPathForRuntime(runDir.planPath, plannerRuntime);
     const contextFiles = options.contextPaths?.length ? resolveContext(options.contextPaths, options.cwd) : [];
     const sections = options.template?.sections;
-    const planPrompt = options.structured ? buildStructuredPlanPrompt(options.task, countSourceFiles(options.cwd), contextFiles) : buildPlanPrompt(options.task, plannerPlanPath, sections, contextFiles);
+    const planPrompt = options.structured ? buildStructuredPlanPrompt(options.task, countSourceFiles(options.cwd), contextFiles, options.parallel) : buildPlanPrompt(options.task, plannerPlanPath, sections, contextFiles);
     if (options.dryRun) {
       const command = plannerRuntime === "windows-cmd" ? `cmd.exe /d /s /c ${planner.getCommandString()}` : planner.getCommandString();
       emitDryRun(planPrompt, resolvedConfig, command);
@@ -278,6 +250,7 @@ export async function runReviewPhase(options: ReviewOptions): Promise<ReviewResu
   const resolvedConfig = options.config ?? { roles: getConfig().defaults.roles };
   const runDir = resolveRunDir(options.cwd, options.runId);
   if (!existsSync(runDir.planPath)) return { success: false, passed: false, criteria: [] };
+  const { runSubprocess } = await import("./subprocess.js");
   const diffResult = await runSubprocess({ command: "git", args: ["diff"], cwd: options.cwd });
   const diffOutput = diffResult.exitCode === 0 ? diffResult.stdout : diffResult.stderr;
   const criteria = options.criteria ?? [];

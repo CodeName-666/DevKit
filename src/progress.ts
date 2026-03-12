@@ -1,9 +1,14 @@
 export type AgentOutput = { agent: string; stream: "stdout" | "stderr"; line: string };
 export type ProgressStream = { write: (chunk: string) => unknown; isTTY?: boolean };
+export type ParallelTaskEvent = { taskId: string; file: string; status: "success" | "error" | "skipped"; durationMs?: number; details?: string };
+export type WaveEvent = { index: number; total: number; status: "success" | "partial" | "error"; details?: string };
 export type ProgressReporter = {
   startPhase: (label: string) => void;
   endPhase: () => void;
   onAgentOutput: (event: AgentOutput) => void;
+  startWave: (index: number, total: number) => void;
+  finishParallelTask: (event: ParallelTaskEvent) => void;
+  finishWave: (event: WaveEvent) => void;
   dispose: () => void;
 };
 
@@ -79,6 +84,7 @@ export function createProgressReporter(options: ReporterOptions): ProgressReport
     if (options.stream?.isTTY) clearLine(options.stream);
     flushDots();
   };
+  const formatSeconds = (durationMs?: number): string => durationMs === undefined ? "" : ` (${Math.max(1, Math.round(durationMs / 1000))}s)`;
   return {
     startPhase: (label: string) => {
       if (options.verbose) return;
@@ -112,6 +118,19 @@ export function createProgressReporter(options: ReporterOptions): ProgressReport
         return;
       }
       writeCompactEvent(event.line);
+    },
+    startWave: (index: number, total: number) => {
+      stop();
+      sink(`Wave ${index}/${total}`);
+    },
+    finishParallelTask: (event: ParallelTaskEvent) => {
+      stop();
+      const status = event.status === "success" ? "OK" : event.status === "error" ? "ERR" : "SKIP";
+      sink(`  - ${event.taskId} (${event.file}) ${status}${formatSeconds(event.durationMs)}${event.details ? `: ${event.details}` : ""}`);
+    },
+    finishWave: (event: WaveEvent) => {
+      stop();
+      sink(`Wave ${event.index}/${event.total}: Merge + TypeScript-Check ${event.status.toUpperCase()}${event.details ? ` - ${event.details}` : ""}`);
     },
     dispose: () => stop()
   };

@@ -107,6 +107,8 @@ export type CliMessagesConfig = {
       plannerModel: string;
       implementerModel: string;
       structured: string;
+      parallel: string;
+      concurrency: string;
       verbose: string;
       scope: string;
       strictScope: string;
@@ -126,6 +128,8 @@ export type CliMessagesConfig = {
     missingScope: string;
     missingTemplate: string;
     missingBatchConfig: string;
+    parallelRequiresStructured: string;
+    invalidConcurrency: string;
     unknownOption: string;
     unknownCommand: string;
     unknownRunId: string;
@@ -233,6 +237,7 @@ export type AppConfig = {
   prompts: {
     plan: PromptTemplateConfig;
     impl: PromptTemplateConfig;
+    taskImpl: PromptTemplateConfig;
     review: PromptTemplateConfig;
     refine: PromptTemplateConfig;
   };

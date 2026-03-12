@@ -22,7 +22,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { DEFAULTS } from "../src/defaults.js";
 import type { PipelineConfig } from "../src/config/types.js";
-import { runPipeline, runPlanPhase } from "../src/pipeline.js";
+import { runParallelImplementPhase, runPipeline, runPlanPhase } from "../src/pipeline.js";
+import { resolveRunDir } from "../src/runDir.js";
 import { runSubprocess } from "../src/subprocess.js";
 
 vi.mock("../src/subprocess.js", () => ({
@@ -569,6 +570,109 @@ describe("runPipeline", () => {
       expect(result.success).toBe(true);
       expect(messages.some((msg) => msg.includes("[codex stdout] Tool: edit_file src/main.ts"))).toBe(false);
       expect(messages.some((msg) => msg.includes("Datei geaendert: src/main.ts"))).toBe(true);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runParallelImplementPhase fuehrt unabhaengige tasks aus und speichert waves", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-parallel-"));
+    const runId = "2026-03-11_10-00-00";
+    const runDir = resolveRunDir(cwd, runId);
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(runDir.planPath, "# Plan\n", "utf8");
+    writeFileSync(runDir.refinementPath, JSON.stringify({
+      goal: "Parallel",
+      vision_alignment: "Passt.",
+      architecture_impact: { files_current: 15, files_after: 15, new_files: [], modified_files: ["src/a.ts", "src/b.ts"], loc_estimate: "+20 LOC", call_depth_ok: true, import_budget_ok: true, budget_notes: "Im Budget." },
+      current_state: "Alt",
+      target_state: "Neu",
+      resolved_questions: [],
+      risks: [],
+      acceptance: [],
+      tasks: [
+        { id: "task-1", file: "src/a.ts", action: "modify", description: "A", depends_on: [] },
+        { id: "task-2", file: "src/b.ts", action: "modify", description: "B", depends_on: [] }
+      ],
+      follow_up: [],
+      open_questions: []
+    }), "utf8");
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "add") return { exitCode: 0, stdout: "", stderr: "" };
+        if (isCodexInvocation(options.command, options.args)) return { exitCode: 0, stdout: "Tool: edit_file src/file.ts", stderr: "" };
+        if (options.command === "git" && options.args[0] === "status" && options.cwd.includes("task-1")) return { exitCode: 0, stdout: " M src/a.ts\n", stderr: "" };
+        if (options.command === "git" && options.args[0] === "status" && options.cwd.includes("task-2")) return { exitCode: 0, stdout: " M src/b.ts\n", stderr: "" };
+        if (options.command === "git" && options.args[0] === "diff" && options.cwd.includes("task-1")) return { exitCode: 0, stdout: "diff --git a/src/a.ts b/src/a.ts\n", stderr: "" };
+        if (options.command === "git" && options.args[0] === "diff" && options.cwd.includes("task-2")) return { exitCode: 0, stdout: "diff --git a/src/b.ts b/src/b.ts\n", stderr: "" };
+        if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "remove") return { exitCode: 0, stdout: "", stderr: "" };
+        if (options.command === "git" && options.args[0] === "apply") return { exitCode: 0, stdout: "", stderr: "" };
+        if (options.command === "npx") return { exitCode: 0, stdout: "", stderr: "" };
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runParallelImplementPhase({ runId, cwd, config: DEFAULTS, concurrency: 2 });
+
+      expect(result.success).toBe(true);
+      expect(readFileSync(runDir.wavesPath, "utf8")).toContain('"concurrency": 2');
+      expect(readFileSync(runDir.wavesPath, "utf8")).toContain('"status": "success"');
+      expect(readFileSync(runDir.mergeLogPath, "utf8")).toContain("[wave 1] task-1 gemerged");
+      expect(readFileSync(join(runDir.tasksPath, "task-1", "patch.diff"), "utf8")).toContain("diff --git a/src/a.ts");
+      expect(readFileSync(join(runDir.tasksPath, "task-2", "patch.diff"), "utf8")).toContain("diff --git a/src/b.ts");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runParallelImplementPhase markiert abhaengige tasks als skipped", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-parallel-"));
+    const runId = "2026-03-11_10-00-01";
+    const runDir = resolveRunDir(cwd, runId);
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(runDir.planPath, "# Plan\n", "utf8");
+    writeFileSync(runDir.refinementPath, JSON.stringify({
+      goal: "Parallel",
+      vision_alignment: "Passt.",
+      architecture_impact: { files_current: 15, files_after: 15, new_files: [], modified_files: ["src/a.ts", "src/c.ts"], loc_estimate: "+20 LOC", call_depth_ok: true, import_budget_ok: true, budget_notes: "Im Budget." },
+      current_state: "Alt",
+      target_state: "Neu",
+      resolved_questions: [],
+      risks: [],
+      acceptance: [],
+      tasks: [
+        { id: "task-1", file: "src/a.ts", action: "modify", description: "A", depends_on: [] },
+        { id: "task-3", file: "src/c.ts", action: "modify", description: "C", depends_on: [] },
+        { id: "task-2", file: "src/b.ts", action: "modify", description: "B", depends_on: ["task-1"] }
+      ],
+      follow_up: [],
+      open_questions: []
+    }), "utf8");
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "add") return { exitCode: 0, stdout: "", stderr: "" };
+        if (isCodexInvocation(options.command, options.args) && options.cwd.includes("task-1")) return { exitCode: 1, stdout: "", stderr: "boom" };
+        if (isCodexInvocation(options.command, options.args) && options.cwd.includes("task-3")) return { exitCode: 0, stdout: "Tool: edit_file src/c.ts", stderr: "" };
+        if (options.command === "git" && options.args[0] === "status" && options.cwd.includes("task-3")) return { exitCode: 0, stdout: " M src/c.ts\n", stderr: "" };
+        if (options.command === "git" && options.args[0] === "diff" && options.cwd.includes("task-3")) return { exitCode: 0, stdout: "diff --git a/src/c.ts b/src/c.ts\n", stderr: "" };
+        if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "remove") return { exitCode: 0, stdout: "", stderr: "" };
+        if (options.command === "git" && options.args[0] === "apply") return { exitCode: 0, stdout: "", stderr: "" };
+        if (options.command === "npx") return { exitCode: 0, stdout: "", stderr: "" };
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runParallelImplementPhase({ runId, cwd, config: DEFAULTS, concurrency: 2 });
+      const waves = JSON.parse(readFileSync(runDir.wavesPath, "utf8")) as { status: string; tasks: Array<{ id: string; status: string; error?: string }> };
+
+      expect(result.success).toBe(false);
+      expect(result.status).toBe("partial");
+      expect(waves.status).toBe("partial");
+      expect(waves.tasks.find((task) => task.id === "task-1")?.status).toBe("error");
+      expect(waves.tasks.find((task) => task.id === "task-2")?.status).toBe("skipped");
+      expect(waves.tasks.find((task) => task.id === "task-3")?.status).toBe("success");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

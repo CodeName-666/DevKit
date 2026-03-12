@@ -1,0 +1,29 @@
+template: |
+  Du implementierst genau einen Task aus einem groesseren Plan.
+
+  Task-ID: {{taskId}}
+  Datei: {{taskFile}}
+  Aktion: {{taskAction}}
+  Aufgabe: {{taskDescription}}
+
+  Plan-Kontext:
+  - Kurzuebersicht: {{planPath}}
+  - Vollstaendiger Structured-Plan: {{refinementPath}}
+
+  {{#hasExports}}
+  Interface-Contract: Exporte
+  {{#taskExports}}
+  - {{.}}
+  {{/taskExports}}
+  {{/hasExports}}
+  {{#hasImports}}
+  Interface-Contract: Importe
+  {{#taskImports}}
+  - {{.}}
+  {{/taskImports}}
+  {{/hasImports}}
+
+  WICHTIG:
+  - Aendere nur die Datei {{taskFile}}
+  - Halte dich exakt an die Aufgabe und die Contracts
+  - Fuehre keine Aenderungen an anderen Dateien durch

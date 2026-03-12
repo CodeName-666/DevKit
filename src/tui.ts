@@ -4,14 +4,13 @@
  * @module tui
  * @packageDocumentation
  */
-import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as readline from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { execSync, spawnSync } from "node:child_process";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import { mergeConfig, type PipelineConfigOverrides } from "./defaults.js";
-import { getRun, getRunDiff } from "./manifest.js";
+import { formatRunDetails, getRun, getRunDiff } from "./runDir.js";
 import {
   runImplementPhase,
   runPipeline,
@@ -176,11 +175,7 @@ async function executeInteractiveCommand(
       return true;
     }
     if (command === "show") {
-      const planPath = run.planPath;
-      const refinementPath = run.refinementPath && existsSync(run.refinementPath) ? run.refinementPath : "";
-      const planContent = existsSync(planPath) ? readFileSync(planPath, "utf8") : "<keine plan.md gefunden>";
-      const refinementContent = refinementPath ? readFileSync(refinementPath, "utf8") : "";
-      stdout.write([`Run-ID: ${run.runId}`, `Task: ${run.task}`, `Status: ${run.status}`, `Plan: ${planPath}`, ...(refinementPath ? [`Refinement: ${refinementPath}`] : []), "", planContent, "", ...(refinementPath ? ["--- Refinement ---", refinementContent, ""] : [])].join("\n"));
+      stdout.write(formatRunDetails(run));
       return true;
     }
     if (command === "edit") {

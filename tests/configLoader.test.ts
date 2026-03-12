@@ -28,6 +28,7 @@ describe("config loader", () => {
       type: "codex"
     });
     expect(config.prompts.plan.template).toContain("{{task}}");
+    expect(config.prompts.taskImpl.template).toContain("Task-ID: {{taskId}}");
     expect(config.prompts.refine.template).toContain("{{filesCurrent}}");
     expect(config.messages.cli.usage.header).toContain("Usage: devkit");
     expect(config.paths.files.plan).toBe("plan.md");
