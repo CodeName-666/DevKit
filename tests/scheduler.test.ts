@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { buildDag, computeWaves, parseStructuredRefinement, runTypecheck } from "../src/scheduler.js";
+import { applyPatch, buildDag, computeWaves, isPatchApplied, parseStructuredRefinement, runTypecheck } from "../src/scheduler.js";
 import { runSubprocess } from "../src/subprocess.js";
 
 vi.mock("../src/subprocess.js", () => ({
@@ -91,5 +91,28 @@ describe("scheduler", () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
+  });
+
+  test("isPatchApplied liefert false fuer fehlenden patch", async () => {
+    await expect(isPatchApplied(process.cwd(), join(process.cwd(), "missing.diff"))).resolves.toBe(false);
+  });
+
+  test("isPatchApplied erkennt bereits angewendeten patch", async () => {
+    runSubprocessMock.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-scheduler-"));
+
+    try {
+      const patchPath = join(cwd, "patch.diff");
+      writeFileSync(patchPath, "diff --git a/src/a.ts b/src/a.ts\n", "utf8");
+      await expect(isPatchApplied(cwd, patchPath)).resolves.toBe(true);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("applyPatch nutzt --3way fallback", async () => {
+    runSubprocessMock.mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "kaputt" }).mockResolvedValueOnce({ exitCode: 0, stdout: "", stderr: "" });
+    await expect(applyPatch(process.cwd(), "patch.diff")).resolves.toBe("");
+    expect(runSubprocessMock.mock.calls[1]?.[0].args).toEqual(["apply", "--3way", "--whitespace=nowarn", "patch.diff"]);
   });
 });

@@ -11,7 +11,7 @@ import {
   readFileSync,
   writeFileSync
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { getConfig } from "./config/loader.js";
 import type { StructuredRefinement, StructuredTask } from "./scheduler.js";
 import { runSubprocess, type SubprocessResult } from "./subprocess.js";
@@ -170,8 +170,7 @@ export function writeParallelState(runDir: RunDir, state: ParallelRunState): voi
 }
 
 export function readParallelState(runDir: RunDir): ParallelRunState | null {
-  if (!existsSync(runDir.wavesPath)) return null;
-  return JSON.parse(readFileSync(runDir.wavesPath, "utf8")) as ParallelRunState;
+  return existsSync(runDir.wavesPath) ? JSON.parse(readFileSync(runDir.wavesPath, "utf8")) as ParallelRunState : null;
 }
 
 export function createParallelState(refinement: StructuredRefinement, waves: StructuredTask[][], concurrency: number): ParallelRunState {
@@ -190,14 +189,11 @@ export function getParallelTaskRecord(state: ParallelRunState, taskId: string): 
 }
 
 export function getBlockedDependency(task: StructuredTask, state: ParallelRunState): string {
-  const dependencyId = task.depends_on.find((currentId) => {
-    const dependency = getParallelTaskRecord(state, currentId);
-    return dependency.status === "error" || dependency.status === "skipped";
-  });
+  const dependencyId = task.depends_on.find((currentId) => getParallelTaskRecord(state, currentId).status !== "success");
   return dependencyId ? `abhaengig von ${dependencyId}` : "";
 }
 
-export function getResumableTasks(state: ParallelRunState, wave: StructuredTask[]): StructuredTask[] { return wave.filter((task) => { const record = getParallelTaskRecord(state, task.id); return (record.status === "error" || record.status === "skipped") && getBlockedDependency(task, state) === ""; }); }
+export function getResumableTasks(state: ParallelRunState, wave: StructuredTask[]): StructuredTask[] { return wave.filter((task) => { const status = getParallelTaskRecord(state, task.id).status; return (status === "error" || status === "skipped" || status === "pending") && getBlockedDependency(task, state) === ""; }); }
 
 export function resetTaskStatus(state: ParallelRunState, taskIds: string[]): void {
   taskIds.forEach((taskId) => {
@@ -222,7 +218,8 @@ export function isResumableRun(runDir: RunDir): { resumable: boolean; reason?: s
   if (!existsSync(runDir.refinementPath)) return { resumable: false, reason: "Resume braucht refinement.json." };
   const state = readParallelState(runDir);
   if (!state) return { resumable: false, reason: "waves.json konnte nicht gelesen werden." };
-  return state.tasks.some((task) => task.status === "error" || task.status === "skipped") ? { resumable: true } : { resumable: false, reason: "Keine fehlgeschlagenen oder uebersprungenen Tasks zum Fortsetzen." };
+  if (state.status === "success") return { resumable: false, reason: "Keine fehlgeschlagenen oder uebersprungenen Tasks zum Fortsetzen." };
+  return state.tasks.some((task) => task.status === "error" || task.status === "skipped" || task.status === "pending") ? { resumable: true } : { resumable: false, reason: "Keine fehlgeschlagenen oder uebersprungenen Tasks zum Fortsetzen." };
 }
 
 export function markPendingParallelTasks(state: ParallelRunState, fromWave: number, details: string): void {
@@ -286,6 +283,10 @@ export async function hasUncommittedChanges(cwd = process.cwd()): Promise<boolea
   return result.exitCode === 0 && result.stdout.trim() !== "";
 }
 
+export async function findGitRoot(cwd = process.cwd()): Promise<string> {
+  const result = await runSubprocess({ command: "git", args: ["rev-parse", "--show-toplevel"], cwd });
+  return result.exitCode === 0 ? result.stdout.trim().replace(/\//g, sep) : "";
+}
 export async function getGitHead(cwd = process.cwd()): Promise<string> {
   const result = await runSubprocess({ command: "git", args: ["rev-parse", "HEAD"], cwd });
   return result.exitCode === 0 ? result.stdout.trim() : "";

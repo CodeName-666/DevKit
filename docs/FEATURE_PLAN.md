@@ -9,10 +9,42 @@ Kategorien: Workflow-Features, Integrations-Features und Infrastruktur-Features.
 
 | Status      | Bedeutung                        |
 |-------------|----------------------------------|
-| `geplant`   | Feature definiert, nicht begonnen |
-| `in arbeit` | Implementierung laeuft           |
 | `fertig`    | Feature abgeschlossen            |
+| `in arbeit` | Implementierung laeuft           |
+| `geplant`   | Feature definiert, nicht begonnen |
 | `verworfen` | Feature nicht mehr relevant       |
+
+---
+
+## Uebersicht
+
+| #    | Feature                          | Kategorie      | Prioritaet | Status      |
+|------|----------------------------------|----------------|------------|-------------|
+| 1.1  | Mehrstufige Pipeline             | Workflow        | hoch       | `fertig`    |
+| 1.2  | Review-Phase                     | Workflow        | hoch       | `fertig`    |
+| 1.3  | Run-History und Wiederholen      | Workflow        | hoch       | `fertig`    |
+| 1.4  | Kontext-Dateien                  | Workflow        | mittel     | `fertig`    |
+| 1.5  | Plan-Templates und Presets       | Workflow        | mittel     | `fertig`    |
+| 1.6  | Batch-Modus                      | Workflow        | niedrig    | `fertig`    |
+| 1.7  | Dry-Run / Preview-Modus          | Workflow        | niedrig    | `fertig`    |
+| 1.8  | Rollback                         | Workflow        | niedrig    | `fertig`    |
+| 1.9  | Scope-Eingrenzung                | Workflow        | niedrig    | `fertig`    |
+| 1.10 | Interaktiver Modus               | Workflow        | niedrig    | `fertig`    |
+| 1.11 | Structured Mode + Parallel       | Workflow        | hoch       | `fertig`    |
+| 1.12 | Resume Command                   | Workflow        | hoch       | `fertig`    |
+| 2.1  | MCP-Client-Integration           | Integration     | hoch       | `geplant`   |
+| 2.2  | DevKit als MCP-Server            | Integration     | hoch       | `geplant`   |
+| 2.3  | GitHub Actions / CI-Integration  | Integration     | mittel     | `geplant`   |
+| 2.4  | LSP-Server                       | Integration     | mittel     | `verworfen` |
+| 2.5  | VSCode Extension                 | Integration     | mittel     | `verworfen` |
+| 2.6  | A2A-Protokoll                    | Integration     | niedrig    | `verworfen` |
+| 2.7  | Custom Agents                    | Integration     | mittel     | `geplant`   |
+| 3.1  | OpenTelemetry / Observability    | Infrastruktur   | mittel     | `geplant`   |
+| 3.2  | Plugin-System                    | Infrastruktur   | mittel     | `verworfen` |
+| 3.3  | RAG-Anbindung                    | Infrastruktur   | niedrig    | `geplant`   |
+| 3.4  | Agent SDK Orchestrierung         | Infrastruktur   | niedrig    | `geplant`   |
+
+**Fertig:** 13 | **Geplant:** 6 | **Verworfen:** 4
 
 ---
 
@@ -22,7 +54,7 @@ Features die den taeglichen Nutzungsablauf verbessern.
 
 ### 1.1 Mehrstufige Pipeline (plan / implement getrennt)
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** hoch
 
 Die Pipeline wird in einzeln ausfuehrbare Schritte aufgeteilt:
@@ -36,16 +68,11 @@ Die Pipeline wird in einzeln ausfuehrbare Schritte aufgeteilt:
 **Nutzen:** User erhaelt Kontrolle zwischen den Phasen. Plan lesen, anpassen,
 dann erst umsetzen.
 
-**Betroffene Dateien:**
-- `src/runCli.ts` — Neue Commands parsen
-- `src/pipeline.ts` — Pipeline-Phasen einzeln ausfuehrbar machen
-- `config/messages.yaml` — Neue Statusmeldungen
-
 ---
 
 ### 1.2 Review-Phase als dritte Pipeline-Stufe
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** hoch
 
 Nach der Implementierung automatisch einen Review-Agent laufen lassen:
@@ -56,18 +83,13 @@ devkit run "<task>" --review
 
 - Vergleicht `git diff` gegen die Abnahmekriterien im Plan
 - Strukturiertes Review-Ergebnis (pass/fail pro Kriterium)
-- Optional: automatischer Re-Run bei Fehlern (`--auto-fix`)
-
-**Betroffene Dateien:**
-- `src/pipeline.ts` — Dritte Phase einfuegen
-- `config/prompts/` — Neues Prompt-Template `review.yaml`
-- `config/defaults.yaml` — Review-Agent-Konfiguration
+- Auto-Fix-Loop in pipeline.ts bei Fehlern
 
 ---
 
 ### 1.3 Run-History und Wiederholen
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** hoch
 
 | Command                  | Funktion                               |
@@ -77,16 +99,11 @@ devkit run "<task>" --review
 | `devkit retry <run-id>`  | Gescheiterten Run wiederholen          |
 | `devkit diff <run-id>`   | Git-Diff des Runs anzeigen             |
 
-**Betroffene Dateien:**
-- `src/runCli.ts` — Neue Commands
-- Neues Modul fuer Run-Manifest (JSON-Index aller Runs)
-- `config/paths.yaml` — Manifest-Pfad
-
 ---
 
 ### 1.4 Kontext-Dateien mitgeben
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** mittel
 
 ```
@@ -97,16 +114,11 @@ devkit run "<task>" --context src/auth/ --context docs/api-spec.md
 - Planner erhaelt domaenenspezifisches Wissen
 - Verhindert blindes Raten ueber relevanten Code
 
-**Betroffene Dateien:**
-- `src/runCli.ts` — Flag parsen
-- `src/pipeline.ts` — Kontext an Planner-Prompt anhaengen
-- `config/prompts/plan.yaml` — Kontext-Sektion im Template
-
 ---
 
 ### 1.5 Plan-Templates und Presets
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** mittel
 
 ```
@@ -116,64 +128,42 @@ devkit run "<task>" --template refactor
 ```
 
 - Vordefinierte Plan-Strukturen fuer verschiedene Task-Typen
-- Eigene Sektionen, Abnahmekriterien und Prompt-Anweisungen je Template
-- User kann eigene Templates in `config/templates/` anlegen
-
-**Betroffene Dateien:**
-- `config/templates/` — Neue Template-Dateien
-- `src/runCli.ts` — Flag parsen
-- `src/pipeline.ts` — Template laden und an Prompt uebergeben
+- Templates in `config/templates/` (bugfix.yaml, feature.yaml, refactor.yaml)
 
 ---
 
 ### 1.6 Multi-Task-Pipeline (Batch-Modus)
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** niedrig
 
 ```
 devkit batch tasks.yaml
 ```
 
-```yaml
-tasks:
-  - "Auth-Middleware hinzufuegen"
-  - "Rate-Limiting implementieren"
-  - "Error-Logging einbauen"
-```
-
 - Mehrere Tasks sequenziell ausfuehren
 - Jeder Task baut auf dem Git-State des vorherigen auf
-- Gesamtreport am Ende
-
-**Betroffene Dateien:**
-- `src/runCli.ts` — Batch-Command
-- Neues Modul fuer Batch-Orchestrierung
+- stopOnError-Support
 
 ---
 
 ### 1.7 Dry-Run / Preview-Modus
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** niedrig
 
 ```
 devkit run "<task>" --dry-run
 ```
 
-- Zeigt generierten Prompt, Config und Agent-Commands an
-- Startet keine Agents
+- Fuehrt nur die Planungsphase aus, startet keinen Implementer
 - Debugging der Prompt-Generierung und Config-Aufloesung
-
-**Betroffene Dateien:**
-- `src/runCli.ts` — Flag parsen
-- `src/pipeline.ts` — Dry-Run-Pfad ohne Agent-Ausfuehrung
 
 ---
 
 ### 1.8 Rollback
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** niedrig
 
 ```
@@ -182,48 +172,69 @@ devkit rollback <run-id>
 
 - Macht Aenderungen eines Runs rueckgaengig
 - Basierend auf gespeichertem Git-State vor dem Run
-- Setzt gezielt auf den Pre-Run-Zustand zurueck
-
-**Betroffene Dateien:**
-- `src/runCli.ts` — Rollback-Command
-- `src/pipeline.ts` — Git-State vor Run speichern (commit-hash)
+- `--force` Flag fuer Rollback ohne Bestaetigung
 
 ---
 
 ### 1.9 Scope-Eingrenzung
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** niedrig
 
 ```
 devkit run "<task>" --scope src/api/ --scope src/models/
+devkit run "<task>" --strict-scope
 ```
 
 - Beschraenkt den Implementer auf bestimmte Verzeichnisse
-- Verhindert ungewollte Aenderungen in nicht-relevantem Code
-
-**Betroffene Dateien:**
-- `src/runCli.ts` — Flag parsen
-- `config/prompts/impl.yaml` — Scope-Anweisung im Prompt
+- Scope-Violation-Check mit Fehlermeldung bei Verstoessen
+- `--strict-scope` fuer striktes Enforcement
 
 ---
 
 ### 1.10 Interaktiver Modus
 
-**Status:** `geplant`
+**Status:** `fertig`
 **Prioritaet:** niedrig
 
 ```
 devkit interactive
 ```
 
-- REPL-artiger Modus mit Session-Kontext
+- TUI-Modus mit Session-Kontext ueber `src/tui.ts`
 - Task eingeben, Plan sehen, bestaetigen, implementieren, naechster Task
-- Iteratives Arbeiten ohne vollen Command je Durchlauf
 
-**Betroffene Dateien:**
-- `src/runCli.ts` — Interactive-Command
-- Neues Modul fuer REPL-Loop und Session-State
+---
+
+### 1.11 Structured Mode + Parallele Task-Ausfuehrung
+
+**Status:** `fertig`
+**Prioritaet:** hoch
+
+```
+devkit run "<task>" --structured --parallel --concurrency 3
+```
+
+- Structured Mode: refinement.json mit Task-Definitionen, DAG, Interface-Contracts
+- Parallele Ausfuehrung ueber Git-Worktrees mit Wave-basiertem Scheduling
+- Automatisches Merging der Patches + optionaler Typecheck pro Wave
+
+---
+
+### 1.12 Resume Command
+
+**Status:** `fertig`
+**Prioritaet:** hoch
+
+```
+devkit resume <run-id> [--concurrency <n>] [--skip-typecheck]
+```
+
+- Fehlgeschlagene, geskippte und pending Tasks fortsetzen
+- Pre-Flight-Check: vorhandene Patches werden wiederverwendet statt teurer Rerun
+- Already-Applied-Check: bereits gemergte Patches werden uebersprungen
+- `--3way` Fallback bei Merge-Konflikten
+- Guard gegen versehentliches `implement --parallel` auf bestehendem Run
 
 ---
 
@@ -247,18 +258,11 @@ mcp:
       command: "npx @anthropic/mcp-server-filesystem /path/to/project"
     - name: github
       command: "npx @anthropic/mcp-server-github"
-    - name: postgres
-      url: "http://localhost:3100/mcp"
 ```
 
 - Planner bekommt Zugriff auf DB-Schemas, GitHub-Issues, Dateisysteme
-- Beliebige MCP-Server anschliessbar: Jira, Confluence, Sentry, eigene APIs
-- Standardisiertes Tool-Interface ueber Model Context Protocol
-
-**Betroffene Dateien:**
-- Neues Modul `src/mcp/` — MCP-Client-Implementierung
-- `config/defaults.yaml` — MCP-Server-Konfiguration
-- `src/pipeline.ts` — MCP-Tools an Agents weiterreichen
+- Beliebige MCP-Server anschliessbar
+- Aktuell nur Wildcard-Referenz (`mcp__*` in allowedTools), keine eigene Client-Implementierung
 
 ---
 
@@ -282,11 +286,6 @@ Exponierte Tools:
 **Nutzen:** DevKit wird Teil eines groesseren Agent-Oekosystems. Claude Desktop,
 Cursor oder Continue.dev koennen DevKit-Runs triggern.
 
-**Betroffene Dateien:**
-- Neues Modul `src/mcp-server/` — MCP-Server-Implementierung
-- `src/main.ts` — Serve-Command
-- `package.json` — MCP-SDK-Dependency
-
 ---
 
 ### 2.3 GitHub Actions / CI-Integration
@@ -295,7 +294,6 @@ Cursor oder Continue.dev koennen DevKit-Runs triggern.
 **Prioritaet:** mittel
 
 ```yaml
-# .github/workflows/devkit.yml
 - uses: your-org/devkit-action@v1
   with:
     task: "Implementiere das Feature aus Issue #42"
@@ -307,76 +305,36 @@ Cursor oder Continue.dev koennen DevKit-Runs triggern.
 - Liest Task aus GitHub Issue
 - Erstellt automatisch Branch + PR mit Aenderungen
 - Postet Plan als PR-Comment
-- Review-Ergebnis als Check-Status
-
-**Betroffene Dateien:**
-- Neues Verzeichnis `action/` — GitHub Action Definition
-- `action.yml` — Action Metadata
-- `action/entrypoint.sh` — Action Runner
 
 ---
 
 ### 2.4 LSP-Server (Language Server Protocol)
 
-**Status:** `geplant`
-**Prioritaet:** mittel
+**Status:** `verworfen`
 
-DevKit als LSP-Server fuer IDE-Integration:
-
-- Inline-Diagnostics: "Dieser Code weicht vom Plan ab"
-- CodeActions: "Plan fuer diese Funktion erstellen"
-- Hover-Info: Zugehoeriger Plan-Abschnitt zu einer Datei
-- Commands: `devkit.run`, `devkit.plan` direkt aus der IDE
-
-**Betroffene Dateien:**
-- Neues Modul `src/lsp/` — LSP-Server-Implementierung
-- `package.json` — LSP-Dependencies
+Ueberschneidung mit MCP-Server (2.2). MCP ist das passendere Protokoll fuer
+Agent-Tool-Integration. LSP ist fuer Sprach-Features (Autocomplete, Diagnostics)
+gedacht, nicht fuer Agent-Orchestrierung.
 
 ---
 
 ### 2.5 VSCode Extension
 
-**Status:** `geplant`
-**Prioritaet:** mittel
+**Status:** `verworfen`
 
-Dedizierte VSCode-Extension:
-
-- **Sidebar-Panel:** Run-History, aktiver Plan, Live-Status
-- **Plan-Viewer:** plan.md als strukturierter Baum mit Checkboxen
-- **Inline-Annotations:** Markiert Dateien die im Plan als betroffen stehen
-- **One-Click-Run:** Button in der Statusbar
-- **Diff-View:** Implementer-Aenderungen direkt im Editor
-- **Kontext-Menue:** Rechtsklick auf Datei → "Plan fuer diese Datei erstellen"
-
-**Betroffene Dateien:**
-- Neues Verzeichnis `vscode-extension/` — Eigenes Extension-Projekt
-- `vscode-extension/package.json` — Extension Manifest
-- `vscode-extension/src/extension.ts` — Extension Entry Point
+CLI-First-Ansatz hat sich bewaehrt. Eine dedizierte Extension waere hoher
+Wartungsaufwand fuer begrenzten Mehrwert. Stattdessen: MCP-Server (2.2) als
+universelle IDE-Integration.
 
 ---
 
 ### 2.6 A2A-Protokoll (Agent-to-Agent)
 
-**Status:** `geplant`
-**Prioritaet:** niedrig
+**Status:** `verworfen`
 
-Implementierung des Google A2A-Protokolls:
-
-```
-devkit serve --a2a --port 8080
-```
-
-- Planner und Implementer kommunizieren ueber A2A statt ueber Dateien
-- Externe Agents koennen sich in die Pipeline einklinken
-- Task-Delegation an spezialisierte Agents (Security-Audit, Test-Agent)
-- Agent-Discovery ueber Agent Cards
-
-**Nutzen:** MCP = Tool-Zugriff, A2A = Agent-Koordination. Beide Protokolle
-ergaenzen sich.
-
-**Betroffene Dateien:**
-- Neues Modul `src/a2a/` — A2A-Implementierung
-- `config/defaults.yaml` — A2A-Konfiguration
+Das Protokoll hat sich nicht durchgesetzt. MCP deckt den relevanten Use Case
+(Tool-Zugriff) ab. Agent-Koordination laeuft ueber die bestehende
+Wave/DAG-Architektur.
 
 ---
 
@@ -388,32 +346,19 @@ ergaenzen sich.
 Beliebige CLI-Tools als Agent registrierbar:
 
 ```yaml
-# config/defaults.yaml
 agentPresets:
-  claude: { ... }
-  codex: { ... }
   aider:
     type: custom
     command: "aider --yes"
     inputMode: stdin
-  copilot:
-    type: custom
-    command: "gh copilot suggest"
-    inputMode: arg
 ```
 
 ```
 devkit run "<task>" --implementer aider
 ```
 
-- Konfigurierbar ueber YAML: Command, Argumente, Input-Modus (stdin/file/arg)
-- Macht DevKit agent-agnostisch
-
-**Betroffene Dateien:**
-- `src/agents/custom.ts` — Custom-Agent-Klasse
-- `src/agents/index.ts` — Factory erweitern
-- `src/agents/types.ts` — CustomAgentConfig
-- `config/defaults.yaml` — Custom-Presets
+- Aktuell nur `claude` und `codex` als Agent-Typen unterstuetzt
+- Custom-Agent-Framework wuerde DevKit agent-agnostisch machen
 
 ---
 
@@ -427,7 +372,6 @@ Features die Monitoring, Erweiterbarkeit und Datenanbindung betreffen.
 **Prioritaet:** mittel
 
 ```yaml
-# config/defaults.yaml
 telemetry:
   exporter: otlp
   endpoint: "http://localhost:4317"
@@ -436,49 +380,18 @@ telemetry:
 
 - Jeder Run als Trace mit Spans (plan, implement, review)
 - Token-Verbrauch, Laufzeiten, Fehlerraten pro Agent
-- Dashboards in Grafana/Jaeger
 - Cost-Tracking: API-Credit-Verbrauch pro Run
-
-**Betroffene Dateien:**
-- Neues Modul `src/telemetry/` — OTLP-Integration
-- `src/pipeline.ts` — Spans erzeugen
-- `package.json` — OpenTelemetry-Dependencies
 
 ---
 
 ### 3.2 Plugin-System
 
-**Status:** `geplant`
-**Prioritaet:** mittel
+**Status:** `verworfen`
 
-```
-devkit plugin install devkit-plugin-eslint
-devkit plugin install devkit-plugin-test-runner
-```
-
-```yaml
-# config/plugins.yaml
-plugins:
-  - name: eslint
-    hook: post-implement
-    command: "npx eslint --fix ."
-  - name: test-runner
-    hook: post-implement
-    command: "npm test"
-    failAction: replan
-```
-
-Lifecycle-Hooks:
-- `pre-plan`
-- `post-plan`
-- `pre-implement`
-- `post-implement`
-- `post-review`
-
-**Betroffene Dateien:**
-- Neues Modul `src/plugins/` — Plugin-Loader und Hook-System
-- `config/plugins.yaml` — Plugin-Konfiguration
-- `src/pipeline.ts` — Hook-Aufrufe in Pipeline einfuegen
+Overengineering fuer den aktuellen Scope. Die bestehenden Flags (`--review`,
+`--scope`, `--template`, `--context`) decken die gaengigen Anpassungen ab.
+Post-Implement-Hooks (Linting, Tests) sind besser ueber CI oder
+MCP-Tools loesbar.
 
 ---
 
@@ -494,13 +407,6 @@ devkit run "<task>"       # Nutzt automatisch den Index
 
 - Vektor-Index der Codebase (lokales Embedding oder API)
 - Planner bekommt automatisch relevante Code-Snippets zum Task
-- Inkrementelle Updates: Nur geaenderte Dateien neu indexieren
-- Backends: SQLite+Embeddings, Pinecone, Chroma
-
-**Betroffene Dateien:**
-- Neues Modul `src/rag/` — Indexierung und Retrieval
-- `src/pipeline.ts` — Kontext aus Index an Planner uebergeben
-- `config/defaults.yaml` — RAG-Backend-Konfiguration
 
 ---
 
@@ -509,68 +415,40 @@ devkit run "<task>"       # Nutzt automatisch den Index
 **Status:** `geplant`
 **Prioritaet:** niedrig
 
-```yaml
-# config/defaults.yaml
-orchestration:
-  mode: sdk
-  agents:
-    planner:
-      model: claude-opus-4-6
-      tools: [Read, Write, Edit, Bash, mcp_github]
-    reviewer:
-      model: claude-sonnet-4-6
-      tools: [Read, Grep]
-    implementer:
-      model: claude-sonnet-4-6
-      tools: [Read, Write, Edit, Bash]
-```
-
 - Agents laufen in-process statt als CLI-Subprocesse
 - Direkte Tool-Weitergabe zwischen Agents
-- Gueenstigere Modelle fuer einfache Phasen (Haiku fuer Review)
+- Guenstigere Modelle fuer einfache Phasen
 - Prompt-Caching, Structured Output
-
-**Betroffene Dateien:**
-- Neues Modul `src/sdk/` — Agent-SDK-Integration
-- `src/pipeline.ts` — Alternativer Orchestrierungspfad
-- `package.json` — `@anthropic-ai/claude-code-sdk` Dependency
 
 ---
 
-## Uebersicht und Roadmap
+## Roadmap
 
-### Phase 1 — Grundlagen (hohe Prioritaet)
+### Phase 1 — Grundlagen (abgeschlossen)
 
-| Feature                         | Kategorie    |
-|---------------------------------|--------------|
-| Mehrstufige Pipeline            | Workflow     |
-| Review-Phase                    | Workflow     |
-| Run-History                     | Workflow     |
-| MCP-Client                      | Integration  |
-| MCP-Server                      | Integration  |
+| Feature                         | Status   |
+|---------------------------------|----------|
+| Mehrstufige Pipeline            | `fertig` |
+| Review-Phase                    | `fertig` |
+| Run-History                     | `fertig` |
+| Kontext-Dateien                 | `fertig` |
+| Plan-Templates                  | `fertig` |
+| Structured Mode + Parallel      | `fertig` |
+| Resume Command                  | `fertig` |
 
-### Phase 2 — Erweiterung (mittlere Prioritaet)
+### Phase 2 — Erweiterung (naechste Schritte)
 
-| Feature                         | Kategorie      |
-|---------------------------------|----------------|
-| Kontext-Dateien                 | Workflow       |
-| Plan-Templates                  | Workflow       |
-| Custom Agents                   | Integration    |
-| GitHub Actions                  | Integration    |
-| LSP-Server                      | Integration    |
-| VSCode Extension                | Integration    |
-| OpenTelemetry                   | Infrastruktur |
-| Plugin-System                   | Infrastruktur |
+| Feature                         | Status    |
+|---------------------------------|-----------|
+| MCP-Client                      | `geplant` |
+| MCP-Server                      | `geplant` |
+| Custom Agents                   | `geplant` |
+| GitHub Actions                  | `geplant` |
+| OpenTelemetry                   | `geplant` |
 
-### Phase 3 — Zukunft (niedrige Prioritaet)
+### Phase 3 — Zukunft
 
-| Feature                         | Kategorie      |
-|---------------------------------|----------------|
-| Batch-Modus                     | Workflow       |
-| Dry-Run                         | Workflow       |
-| Rollback                        | Workflow       |
-| Scope-Eingrenzung               | Workflow       |
-| Interaktiver Modus              | Workflow       |
-| A2A-Protokoll                   | Integration    |
-| RAG-Anbindung                   | Infrastruktur |
-| Agent SDK Orchestrierung        | Infrastruktur |
+| Feature                         | Status    |
+|---------------------------------|-----------|
+| RAG-Anbindung                   | `geplant` |
+| Agent SDK Orchestrierung        | `geplant` |

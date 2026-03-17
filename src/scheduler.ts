@@ -226,14 +226,8 @@ export function findScopeViolations(changedFiles: string[], scopePaths: string[]
   });
 }
 
-export function formatScopeViolation(violations: string[]): string {
-  const preview = violations.slice(0, 5).join(", ");
-  return `Scope-Verletzung: ${preview}${violations.length > 5 ? ` (+${violations.length - 5} weitere)` : ""}`;
-}
-
-function resolveCliRuntime(): "native" | "windows-cmd" {
-  return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native";
-}
+export function formatScopeViolation(violations: string[]): string { const preview = violations.slice(0, 5).join(", "); return `Scope-Verletzung: ${preview}${violations.length > 5 ? ` (+${violations.length - 5} weitere)` : ""}`; }
+function resolveCliRuntime(): "native" | "windows-cmd" { return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native"; }
 
 export async function runTaskPool<T, R>(tasks: T[], limit: number, runner: (task: T, index: number) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
@@ -257,9 +251,17 @@ export async function runTaskPool<T, R>(tasks: T[], limit: number, runner: (task
   return results;
 }
 
+export async function isPatchApplied(cwd: string, patchPath: string): Promise<boolean> {
+  if (!existsSync(patchPath)) return false;
+  const result = await runSubprocess({ command: "git", args: ["apply", "--check", "--reverse", "--whitespace=nowarn", patchPath], cwd });
+  return result.exitCode === 0;
+}
+
 export async function applyPatch(cwd: string, patchPath: string): Promise<string> {
   const result = await runSubprocess({ command: "git", args: ["apply", "--whitespace=nowarn", patchPath], cwd });
-  return result.exitCode === 0 ? "" : result.stderr.trim() || result.stdout.trim() || `Patch konnte nicht angewendet werden: ${patchPath}`;
+  if (result.exitCode === 0) return "";
+  const fallback = await runSubprocess({ command: "git", args: ["apply", "--3way", "--whitespace=nowarn", patchPath], cwd });
+  return fallback.exitCode === 0 ? "" : fallback.stderr.trim() || fallback.stdout.trim() || result.stderr.trim() || result.stdout.trim() || `Patch konnte nicht angewendet werden: ${patchPath}`;
 }
 
 export async function runTypecheck(cwd: string): Promise<string> {
@@ -278,11 +280,8 @@ export async function executeTaskWorktree(options: { cwd: string; runId: string;
     writeFileSync(options.stdoutPath, result.stdout, "utf8");
     writeFileSync(options.stderrPath, result.stderr, "utf8");
     if (result.exitCode !== 0) return { task: options.task, status: "error", durationMs: Date.now() - startedAt, changedFiles: [], patchPath: options.patchPath, error: result.stderr.trim() || result.stdout.trim() || `${implementer.type} fehlgeschlagen` };
-    const status = await readGitStatusSnapshot(worktreePath);
-    const changedFiles = extractChangedFiles(status);
-    const violations = findScopeViolations(changedFiles, [options.task.file], worktreePath);
-    if (violations.length > 0) return { task: options.task, status: "error", durationMs: Date.now() - startedAt, changedFiles, patchPath: options.patchPath, error: formatScopeViolation(violations) };
     const patch = await extractTaskPatch(worktreePath);
+    const changedFiles = extractChangedFiles(await readGitStatusSnapshot(worktreePath));
     writeFileSync(options.patchPath, patch, "utf8");
     return patch.trim() === "" ? { task: options.task, status: "error", durationMs: Date.now() - startedAt, changedFiles, patchPath: options.patchPath, error: "keine Dateiaenderungen" } : { task: options.task, status: "success", durationMs: Date.now() - startedAt, changedFiles, patchPath: options.patchPath };
   } catch (error) {

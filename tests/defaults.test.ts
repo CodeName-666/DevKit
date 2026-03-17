@@ -15,13 +15,13 @@ describe("defaults", () => {
     expect(DEFAULT_CLAUDE_CONFIG).toMatchObject({
       type: "claude",
       model: "opus",
-      maxTurns: 25,
+      maxTurns: 50,
       allowedTools: "Write,Read,Edit,Bash,mcp__*"
     });
     expect(DEFAULTS.roles.planner).toMatchObject({
       type: "claude",
       model: "opus",
-      maxTurns: 25,
+      maxTurns: 50,
       allowedTools: "Write,Read,Edit,Bash,mcp__*"
     });
     expect(DEFAULTS.roles.reviewer).toMatchObject({

@@ -2,7 +2,20 @@
   "permissions": {
     "allow": [
       "Bash(wc -l /d/Projekte/WebDevelopment/DevKit/src/**/*.ts)",
-      "Read(//c/Users/NoName/**)"
+      "Read(//c/Users/NoName/**)",
+      "Bash(node -e \"console.log\\(process.argv[1]\\)\" -- test)",
+      "Bash(node dist/runCli.js --help)",
+      "Bash(node dist/runCli.js help)",
+      "Bash(where devkit:*)",
+      "Bash(node -e \":*)",
+      "Bash(devkit --help)",
+      "Bash(devkit help:*)",
+      "Bash(npm test:*)",
+      "Read(//d/Projekte/WebDevelopment/Flohmarkt/flohmarkt-grossmehring/.agent/run/2026-03-16_09-10-30/**)",
+      "Bash(npm run:*)",
+      "Read(//d/Projekte/WebDevelopment/Flohmarkt/.agent/run/2026-03-16_09-54-27/**)",
+      "Read(//d/Projekte/WebDevelopment/Flohmarkt/flohmarkt-grossmehring/.agent/runs/**)",
+      "Read(//d/Projekte/WebDevelopment/Flohmarkt/flohmarkt-grossmehring/.agent/**)"
     ]
   }
 }

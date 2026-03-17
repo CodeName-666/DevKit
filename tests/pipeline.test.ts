@@ -83,6 +83,10 @@ function isCodexInvocation(command: string, args: string[]): boolean {
   );
 }
 
+function isGitMetaCall(command: string, args: string[]): boolean {
+  return command === "git" && (args.includes("--show-toplevel") || (args[0] === "rev-parse" && args[1] === "HEAD"));
+}
+
 describe("runPipeline", () => {
   beforeEach(() => {
     runSubprocessMock.mockReset();
@@ -123,7 +127,7 @@ describe("runPipeline", () => {
         .find((call) => isClaudeInvocation(call.command, call.args));
       const plannerArgsText = (plannerCall?.args ?? []).join(" ");
       expect(plannerArgsText).toContain("Write,Read,Edit,Bash,mcp__*");
-      expect(plannerArgsText).toContain("--max-turns 25");
+      expect(plannerArgsText).toContain("--max-turns 50");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -133,10 +137,12 @@ describe("runPipeline", () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
 
     try {
-      runSubprocessMock.mockResolvedValue({
-        exitCode: 2,
-        stdout: "",
-        stderr: "kaputt"
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
+        return { exitCode: 2, stdout: "", stderr: "kaputt" };
       });
 
       const result = await runPipeline("Implementiere Feature", cwd);
@@ -144,7 +150,6 @@ describe("runPipeline", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("claude");
       expect(result.error).toContain("fehlgeschlagen");
-      expect(runSubprocessMock).toHaveBeenCalledTimes(1);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -154,14 +159,20 @@ describe("runPipeline", () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
 
     try {
-      runSubprocessMock.mockResolvedValue({
-        exitCode: 0,
-        stdout: JSON.stringify({
-          subtype: "error_max_turns",
-          is_error: false,
-          result: "Max turns reached before file write"
-        }),
-        stderr: ""
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            subtype: "error_max_turns",
+            is_error: false,
+            result: "Max turns reached before file write"
+          }),
+          stderr: ""
+        };
       });
 
       const result = await runPipeline("Implementiere Feature", cwd);
@@ -171,7 +182,6 @@ describe("runPipeline", () => {
       expect(result.error).toContain("plan.md");
       expect(result.error).toContain("error_max_turns");
       expect(result.error).toContain("Max turns reached");
-      expect(runSubprocessMock).toHaveBeenCalledTimes(1);
       expect(
         readFileSync(join(cwd, ".agent", "run", runId, "planner.stdout"), "utf8")
       ).toContain("error_max_turns");
@@ -187,23 +197,24 @@ describe("runPipeline", () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
 
     try {
-      runSubprocessMock
-        .mockImplementationOnce(async () => {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
+        if (isClaudeInvocation(options.command, options.args)) {
           writeFileSync(latestPlanPath(cwd), "# Plan\n");
           return { exitCode: 0, stdout: "", stderr: "" };
-        })
-        .mockResolvedValueOnce({
-          exitCode: 3,
-          stdout: "",
-          stderr: "codex kaputt"
-        });
+        }
+
+        return { exitCode: 3, stdout: "", stderr: "codex kaputt" };
+      });
 
       const result = await runPipeline("Implementiere Feature", cwd);
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("codex");
       expect(result.error).toContain("fehlgeschlagen");
-      expect(runSubprocessMock).toHaveBeenCalledTimes(2);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
@@ -216,6 +227,10 @@ describe("runPipeline", () => {
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
         if (isClaudeInvocation(options.command, options.args)) {
           writeFileSync(latestPlanPath(cwd), "# Plan\n");
           return { exitCode: 0, stdout: "", stderr: "" };
@@ -239,7 +254,7 @@ describe("runPipeline", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("keine Dateiaenderungen");
       expect(result.error).toContain("implementer.stdout");
-      expect(gitStatusCalls).toBe(4);
+      expect(gitStatusCalls).toBe(2);
       expect(
         readFileSync(join(cwd, ".agent", "run", runId, "implementer.stdout"), "utf8")
       ).toContain("no diff");
@@ -255,16 +270,17 @@ describe("runPipeline", () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
 
     try {
-      runSubprocessMock
-        .mockImplementationOnce(async () => {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
+        if (isClaudeInvocation(options.command, options.args)) {
           writeFileSync(latestPlanPath(cwd), "# Plan\n");
-          return { exitCode: 0, stdout: "", stderr: "" };
-        })
-        .mockResolvedValueOnce({
-          exitCode: 0,
-          stdout: "",
-          stderr: ""
-        });
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
 
       const result = await runPipeline("Implementiere Feature", cwd);
 
@@ -423,8 +439,11 @@ describe("runPipeline", () => {
 
       expect(result.success).toBe(true);
 
-      const firstCall = runSubprocessMock.mock.calls[0]?.[0];
-      const secondCall = runSubprocessMock.mock.calls[1]?.[0];
+      const nonGitCalls = runSubprocessMock.mock.calls
+        .map(([call]) => call)
+        .filter((call) => !isGitMetaCall(call.command, call.args));
+      const firstCall = nonGitCalls[0];
+      const secondCall = nonGitCalls[1];
       const firstArgsText = (firstCall?.args ?? []).join(" ");
       const secondArgsText = (secondCall?.args ?? []).join(" ");
       expect(firstArgsText).toContain("Read,Write");
@@ -449,16 +468,17 @@ describe("runPipeline", () => {
     const messages: string[] = [];
 
     try {
-      runSubprocessMock
-        .mockImplementationOnce(async () => {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
+        if (isClaudeInvocation(options.command, options.args)) {
           writeFileSync(latestPlanPath(cwd), "# Plan\n");
-          return { exitCode: 0, stdout: "", stderr: "" };
-        })
-        .mockResolvedValueOnce({
-          exitCode: 0,
-          stdout: "",
-          stderr: ""
-        });
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
 
       const result = await runPipeline("Implementiere Feature", cwd, DEFAULTS, (msg) => {
         messages.push(msg);
@@ -484,10 +504,16 @@ describe("runPipeline", () => {
     const messages: string[] = [];
 
     try {
-      runSubprocessMock.mockResolvedValue({
-        exitCode: 1,
-        stdout: "",
-        stderr: "model rate limit exceeded\nweitere details"
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
+        return {
+          exitCode: 1,
+          stdout: "",
+          stderr: "model rate limit exceeded\nweitere details"
+        };
       });
 
       const result = await runPipeline("Implementiere Feature", cwd, DEFAULTS, (msg) => {
@@ -591,6 +617,7 @@ describe("runPipeline", () => {
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) return { exitCode: 0, stdout: cwd, stderr: "" };
         if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "add") return { exitCode: 0, stdout: "", stderr: "" };
         if (isCodexInvocation(options.command, options.args)) return { exitCode: 0, stdout: "Tool: edit_file src/file.ts", stderr: "" };
         if (options.command === "git" && options.args[0] === "status" && options.cwd.includes("task-1")) return { exitCode: 0, stdout: " M src/a.ts\n", stderr: "" };
@@ -643,6 +670,7 @@ describe("runPipeline", () => {
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) return { exitCode: 0, stdout: cwd, stderr: "" };
         if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "add") return { exitCode: 0, stdout: "", stderr: "" };
         if (isCodexInvocation(options.command, options.args) && options.cwd.includes("task-1")) return { exitCode: 1, stdout: "", stderr: "boom" };
         if (isCodexInvocation(options.command, options.args) && options.cwd.includes("task-3")) return { exitCode: 0, stdout: "Tool: edit_file src/c.ts", stderr: "" };
@@ -691,6 +719,7 @@ describe("runPipeline", () => {
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) return { exitCode: 0, stdout: cwd, stderr: "" };
         if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "add") return { exitCode: 0, stdout: "", stderr: "" };
         if (isCodexInvocation(options.command, options.args)) return { exitCode: 0, stdout: "Tool: edit_file src/a.ts", stderr: "" };
         if (options.command === "git" && options.args[0] === "status") return { exitCode: 0, stdout: " M src/a.ts\n", stderr: "" };
@@ -751,6 +780,7 @@ describe("runPipeline", () => {
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) return { exitCode: 0, stdout: cwd, stderr: "" };
         if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "add") return { exitCode: 0, stdout: "", stderr: "" };
         if (isCodexInvocation(options.command, options.args) && options.cwd.includes("task-2")) return { exitCode: 0, stdout: "Tool: edit_file src/b.ts", stderr: "" };
         if (isCodexInvocation(options.command, options.args) && options.cwd.includes("task-3")) return { exitCode: 0, stdout: "Tool: edit_file src/c.ts", stderr: "" };
@@ -776,6 +806,149 @@ describe("runPipeline", () => {
       expect(codexTaskRuns).toHaveLength(2);
       expect(readFileSync(runDir.mergeLogPath, "utf8")).toContain("Resume gestartet");
       expect(manifest).toContain('"status": "success"');
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runResumePhase ueberspringt Codex wenn patch bereits angewendet ist", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-parallel-"));
+    const runId = "2026-03-11_10-00-04";
+    const runDir = resolveRunDir(cwd, runId);
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(join(runDir.tasksPath, "task-1"), { recursive: true });
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(runDir.planPath, "# Plan\n", "utf8");
+    writeFileSync(runDir.refinementPath, JSON.stringify({
+      goal: "Parallel Resume Applied",
+      vision_alignment: "Passt.",
+      architecture_impact: { new_files: [], modified_files: ["src/a.ts"], summary: "Im Budget." },
+      current_state: "Alt",
+      target_state: "Neu",
+      resolved_questions: [],
+      risks: [],
+      acceptance: [],
+      tasks: [{ id: "task-1", file: "src/a.ts", action: "modify", description: "A", depends_on: [] }],
+      follow_up: [],
+      open_questions: []
+    }), "utf8");
+    writeFileSync(runDir.wavesPath, JSON.stringify({
+      concurrency: 1,
+      status: "partial",
+      waves: [{ index: 1, taskIds: ["task-1"], status: "pending", mergeStatus: "pending", typecheckStatus: "pending" }],
+      tasks: [{ id: "task-1", file: "src/a.ts", action: "modify", description: "A", dependsOn: [], wave: 1, status: "pending", changedFiles: ["src/a.ts"] }]
+    }), "utf8");
+    writeFileSync(join(runDir.tasksPath, "task-1", "patch.diff"), "diff --git a/src/a.ts b/src/a.ts\n", "utf8");
+    writeFileSync(join(cwd, ".agent", "manifest.json"), JSON.stringify({ runs: [{ runId, task: "Parallel Resume Applied", status: "partial", startedAt: "2026-03-11T09:00:00.000Z", completedAt: "2026-03-11T09:10:00.000Z", planPath: runDir.planPath, refinementPath: runDir.refinementPath, gitCommitBefore: "", gitCommitAfter: "" }] }), "utf8");
+
+    try {
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) return { exitCode: 0, stdout: cwd, stderr: "" };
+        if (options.command === "git" && options.args[0] === "apply" && options.args.includes("--reverse")) return { exitCode: 0, stdout: "", stderr: "" };
+        if (options.command === "git" && options.args[0] === "apply") return { exitCode: 1, stdout: "", stderr: "should not apply" };
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runResumePhase({ runId, cwd, config: DEFAULTS, skipTypecheck: true });
+      const state = JSON.parse(readFileSync(runDir.wavesPath, "utf8")) as { status: string; tasks: Array<{ id: string; status: string }> };
+      const codexTaskRuns = runSubprocessMock.mock.calls.filter(([call]) => isCodexInvocation(call.command, call.args));
+      const directApplyCalls = runSubprocessMock.mock.calls.filter(([call]) => call.command === "git" && call.args[0] === "apply" && !call.args.includes("--reverse"));
+
+      expect(result.success).toBe(true);
+      expect(state.status).toBe("success");
+      expect(state.tasks.find((task) => task.id === "task-1")?.status).toBe("success");
+      expect(codexTaskRuns).toHaveLength(0);
+      expect(directApplyCalls).toHaveLength(0);
+      expect(readFileSync(runDir.mergeLogPath, "utf8")).toContain("bereits gemerged");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runResumePhase verwendet vorhandenen patch vor Codex-rerun", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-parallel-"));
+    const runId = "2026-03-11_10-00-05";
+    const runDir = resolveRunDir(cwd, runId);
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(join(runDir.tasksPath, "task-1"), { recursive: true });
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(runDir.planPath, "# Plan\n", "utf8");
+    writeFileSync(runDir.refinementPath, JSON.stringify({
+      goal: "Parallel Resume Patch",
+      vision_alignment: "Passt.",
+      architecture_impact: { new_files: [], modified_files: ["src/a.ts"], summary: "Im Budget." },
+      current_state: "Alt",
+      target_state: "Neu",
+      resolved_questions: [],
+      risks: [],
+      acceptance: [],
+      tasks: [{ id: "task-1", file: "src/a.ts", action: "modify", description: "A", depends_on: [] }],
+      follow_up: [],
+      open_questions: []
+    }), "utf8");
+    writeFileSync(runDir.wavesPath, JSON.stringify({
+      concurrency: 1,
+      status: "partial",
+      waves: [{ index: 1, taskIds: ["task-1"], status: "error", mergeStatus: "pending", typecheckStatus: "pending" }],
+      tasks: [{ id: "task-1", file: "src/a.ts", action: "modify", description: "A", dependsOn: [], wave: 1, status: "error", changedFiles: ["src/a.ts"], error: "kaputt" }]
+    }), "utf8");
+    writeFileSync(join(runDir.tasksPath, "task-1", "patch.diff"), "diff --git a/src/a.ts b/src/a.ts\n", "utf8");
+    writeFileSync(join(cwd, ".agent", "manifest.json"), JSON.stringify({ runs: [{ runId, task: "Parallel Resume Patch", status: "partial", startedAt: "2026-03-11T09:00:00.000Z", completedAt: "2026-03-11T09:10:00.000Z", planPath: runDir.planPath, refinementPath: runDir.refinementPath, gitCommitBefore: "", gitCommitAfter: "" }] }), "utf8");
+
+    try {
+      let reverseChecks = 0;
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) return { exitCode: 0, stdout: cwd, stderr: "" };
+        if (options.command === "git" && options.args[0] === "apply" && options.args.includes("--reverse")) {
+          reverseChecks += 1;
+          return { exitCode: reverseChecks === 1 ? 1 : 0, stdout: "", stderr: reverseChecks === 1 ? "not applied" : "" };
+        }
+        if (options.command === "git" && options.args[0] === "apply") return { exitCode: 0, stdout: "", stderr: "" };
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runResumePhase({ runId, cwd, config: DEFAULTS, skipTypecheck: true });
+      const state = JSON.parse(readFileSync(runDir.wavesPath, "utf8")) as { status: string; tasks: Array<{ id: string; status: string }> };
+      const codexTaskRuns = runSubprocessMock.mock.calls.filter(([call]) => isCodexInvocation(call.command, call.args));
+      const directApplyCalls = runSubprocessMock.mock.calls.filter(([call]) => call.command === "git" && call.args[0] === "apply" && !call.args.includes("--reverse"));
+
+      expect(result.success).toBe(true);
+      expect(state.status).toBe("success");
+      expect(state.tasks.find((task) => task.id === "task-1")?.status).toBe("success");
+      expect(codexTaskRuns).toHaveLength(0);
+      expect(directApplyCalls).toHaveLength(1);
+      expect(readFileSync(runDir.mergeLogPath, "utf8")).toContain("bereits gemerged");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runParallelImplementPhase verweist bei bestehendem state auf resume", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-parallel-"));
+    const runId = "2026-03-11_10-00-06";
+    const runDir = resolveRunDir(cwd, runId);
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(runDir.planPath, "# Plan\n", "utf8");
+    writeFileSync(runDir.refinementPath, JSON.stringify({
+      goal: "Parallel Existing",
+      vision_alignment: "Passt.",
+      architecture_impact: { new_files: [], modified_files: ["src/a.ts"], summary: "Im Budget." },
+      current_state: "Alt",
+      target_state: "Neu",
+      resolved_questions: [],
+      risks: [],
+      acceptance: [],
+      tasks: [{ id: "task-1", file: "src/a.ts", action: "modify", description: "A", depends_on: [] }],
+      follow_up: [],
+      open_questions: []
+    }), "utf8");
+    writeFileSync(runDir.wavesPath, JSON.stringify({ concurrency: 1, status: "partial", waves: [], tasks: [] }), "utf8");
+
+    try {
+      const result = await runParallelImplementPhase({ runId, cwd, config: DEFAULTS });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("devkit resume");
+      expect(runSubprocessMock).not.toHaveBeenCalled();
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

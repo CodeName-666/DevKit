@@ -1,5 +1,4 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { getConfig } from "./config/loader.js";
 import {
   appendMergeLog,
@@ -7,6 +6,7 @@ import {
   ensureTaskArtifacts,
   finalizeParallelStatus,
   getBlockedDependency,
+  findGitRoot,
   getGitHead,
   getParallelTaskRecord,
   getResumableTasks,
@@ -28,6 +28,7 @@ import {
   executeTaskWorktree,
   findScopeViolations,
   formatScopeViolation,
+  isPatchApplied,
   parseStructuredRefinement,
   runTaskPool,
   runTypecheck,
@@ -35,16 +36,13 @@ import {
   type TaskExecutionResult
 } from "./scheduler.js";
 import { buildTaskImplPrompt, type ImplementOptions, type ImplementResult } from "./pipelinePhases.js";
-
 type RoleConfig = ReturnType<typeof getConfig>["defaults"]["roles"];
 type PipelineConfig = { roles: RoleConfig };
 type ParallelReporter = NonNullable<ImplementOptions["reporter"]>;
 export type ParallelImplementOptions = ImplementOptions & { concurrency?: number; skipTypecheck?: boolean };
 export type ResumeOptions = { runId: string; cwd: string; config?: PipelineConfig; concurrency?: number; skipTypecheck?: boolean; verbose?: boolean; onStatus?: (msg: string) => void; reporter?: ParallelReporter };
 
-function resolveCliRuntime(): "native" | "windows-cmd" {
-  return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native";
-}
+function resolveCliRuntime(): "native" | "windows-cmd" { return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native"; }
 
 function adaptPathForRuntime(filePath: string, runtime: "native" | "windows-cmd"): string {
   if (runtime !== "windows-cmd" || /^[A-Za-z]:[\\/]/.test(filePath)) return filePath;
@@ -52,32 +50,16 @@ function adaptPathForRuntime(filePath: string, runtime: "native" | "windows-cmd"
   return mappedPath ? `${mappedPath[1]?.toUpperCase()}:\\${(mappedPath[2] ?? "").replace(/\//g, "\\")}` : filePath;
 }
 
-function resolvedConfig(config?: PipelineConfig): PipelineConfig {
-  return config ?? { roles: getConfig().defaults.roles };
-}
-
-function waveRecords(state: ParallelRunState, waveNumber: number) {
-  return state.tasks.filter((task) => task.wave === waveNumber);
-}
+function resolvedConfig(config?: PipelineConfig): PipelineConfig { return config ?? { roles: getConfig().defaults.roles }; }
+function waveRecords(state: ParallelRunState, waveNumber: number) { return state.tasks.filter((task) => task.wave === waveNumber); }
 
 function waveStatus(state: ParallelRunState, waveNumber: number): "success" | "partial" | "error" {
   const records = waveRecords(state, waveNumber);
   const hasFailure = records.some((task) => task.status === "error" || task.status === "skipped");
-  const hasSuccess = records.some((task) => task.status === "success");
-  return hasFailure ? (hasSuccess ? "partial" : "error") : "success";
+  return hasFailure ? (records.some((task) => task.status === "success") ? "partial" : "error") : "success";
 }
 
-async function runWaveTasks(options: {
-  cwd: string;
-  runId: string;
-  runDir: ReturnType<typeof resolveRunDir>;
-  config?: PipelineConfig;
-  scopePaths?: string[];
-  tasks: StructuredTask[];
-  concurrency: number;
-  reporter?: ParallelReporter;
-  onStatus?: (msg: string) => void;
-}): Promise<TaskExecutionResult[]> {
+async function runWaveTasks(options: { cwd: string; runId: string; runDir: ReturnType<typeof resolveRunDir>; config?: PipelineConfig; scopePaths?: string[]; tasks: StructuredTask[]; concurrency: number; reporter?: ParallelReporter; onStatus?: (msg: string) => void }): Promise<TaskExecutionResult[]> {
   const runtime = resolveCliRuntime();
   const config = resolvedConfig(options.config);
   return runTaskPool(options.tasks, options.concurrency, (task) => {
@@ -119,9 +101,10 @@ async function mergeWaveResults(cwd: string, runDir: ReturnType<typeof resolveRu
   let index = 0;
   while (index < results.length) {
     const result = results[index];
-    if (result?.status !== "success") {
-      index += 1;
-      continue;
+    if (result?.status !== "success") { index += 1; continue; }
+    if (await isPatchApplied(cwd, result.patchPath)) {
+      appendMergeLog(runDir, `[wave ${waveNumber}] ${result.task.id} bereits gemerged, uebersprungen`);
+      index += 1; continue;
     }
     const mergeError = await applyPatch(cwd, result.patchPath);
     appendMergeLog(runDir, mergeError === "" ? `[wave ${waveNumber}] ${result.task.id} gemerged` : `[wave ${waveNumber}] ${result.task.id} merge-fehler: ${mergeError}`);
@@ -136,16 +119,17 @@ async function mergeWaveResults(cwd: string, runDir: ReturnType<typeof resolveRu
   return "";
 }
 
-async function finalizeWave(options: {
-  cwd: string;
-  runDir: ReturnType<typeof resolveRunDir>;
-  state: ParallelRunState;
-  waveNumber: number;
-  totalWaves: number;
-  results: TaskExecutionResult[];
-  skipTypecheck?: boolean;
-  reporter?: ParallelReporter;
-}): Promise<boolean> {
+async function reuseTaskPatch(cwd: string, runDir: ReturnType<typeof resolveRunDir>, state: ParallelRunState, task: StructuredTask): Promise<TaskExecutionResult | null> {
+  const { patchPath } = ensureTaskArtifacts(runDir, task.id);
+  if (!existsSync(patchPath) || readFileSync(patchPath, "utf8").trim() === "") return null;
+  const record = getParallelTaskRecord(state, task.id);
+  if (!await isPatchApplied(cwd, patchPath) && await applyPatch(cwd, patchPath) !== "") return null;
+  record.status = "success";
+  delete record.error;
+  return { task, status: "success", durationMs: record.durationMs ?? 0, changedFiles: record.changedFiles, patchPath };
+}
+
+async function finalizeWave(options: { cwd: string; runDir: ReturnType<typeof resolveRunDir>; state: ParallelRunState; waveNumber: number; totalWaves: number; results: TaskExecutionResult[]; skipTypecheck?: boolean; reporter?: ParallelReporter }): Promise<boolean> {
   const wave = options.state.waves[options.waveNumber - 1];
   if (!wave) return true;
   const successful = options.results.filter((result) => result?.status === "success");
@@ -197,24 +181,16 @@ function resultFromState(runDir: ReturnType<typeof resolveRunDir>, state: Parall
 
 async function persistRunSummary(runId: string, cwd: string, status: ParallelRunState["status"], refinementGoal: string, runDir: ReturnType<typeof resolveRunDir>): Promise<void> {
   const existingRun = getRun(runId, cwd);
-  const gitCommitAfter = existsSync(join(cwd, ".git")) ? await getGitHead(cwd) : existingRun?.gitCommitAfter ?? "";
-  saveRun({
-    runId,
-    task: existingRun?.task ?? refinementGoal,
-    status,
-    startedAt: existingRun?.startedAt ?? new Date().toISOString(),
-    completedAt: new Date().toISOString(),
-    planPath: existingRun?.planPath ?? runDir.planPath,
-    refinementPath: existingRun?.refinementPath ?? runDir.refinementPath,
-    gitCommitBefore: existingRun?.gitCommitBefore ?? gitCommitAfter,
-    ...(gitCommitAfter ? { gitCommitAfter } : {})
-  }, cwd);
+  const gitCommitAfter = (await findGitRoot(cwd)) ? await getGitHead(cwd) : existingRun?.gitCommitAfter ?? "";
+  saveRun({ runId, task: existingRun?.task ?? refinementGoal, status, startedAt: existingRun?.startedAt ?? new Date().toISOString(), completedAt: new Date().toISOString(), planPath: existingRun?.planPath ?? runDir.planPath, refinementPath: existingRun?.refinementPath ?? runDir.refinementPath, gitCommitBefore: existingRun?.gitCommitBefore ?? gitCommitAfter, ...(gitCommitAfter ? { gitCommitAfter } : {}) }, cwd);
 }
 
 export async function runParallelImplementPhase(options: ParallelImplementOptions): Promise<ImplementResult> {
   const runDir = resolveRunDir(options.cwd, options.runId);
   if (!existsSync(runDir.planPath) || !existsSync(runDir.refinementPath)) return { success: false, status: "error", runId: runDir.id, planPath: runDir.planPath, refinementPath: runDir.refinementPath, error: "Paralleler Modus braucht plan.md und refinement.json." };
-  if (!existsSync(join(options.cwd, ".git"))) return { success: false, status: "error", runId: runDir.id, planPath: runDir.planPath, refinementPath: runDir.refinementPath, error: "Paralleler Modus erfordert ein Git-Repository." };
+  if (existsSync(runDir.wavesPath)) return { success: false, status: "error", runId: runDir.id, planPath: runDir.planPath, refinementPath: runDir.refinementPath, error: `Run ${options.runId} hat bereits einen Parallel-State. Verwende 'devkit resume ${options.runId}' zum Fortsetzen.` };
+  const gitRoot = await findGitRoot(options.cwd);
+  if (!gitRoot) return { success: false, status: "error", runId: runDir.id, planPath: runDir.planPath, refinementPath: runDir.refinementPath, error: "Paralleler Modus erfordert ein Git-Repository." };
   const refinement = parseStructuredRefinement(readFileSync(runDir.refinementPath, "utf8"));
   const waves = computeWaves(buildDag(refinement.tasks));
   const concurrency = Math.max(1, options.concurrency ?? 3);
@@ -261,7 +237,8 @@ export async function runResumePhase(options: ResumeOptions): Promise<ImplementR
   const runDir = resolveRunDir(options.cwd, options.runId);
   const resumable = isResumableRun(runDir);
   if (!resumable.resumable) return { success: false, status: "error", runId: runDir.id, planPath: runDir.planPath, refinementPath: runDir.refinementPath, error: resumable.reason ?? "Run ist nicht resumable." };
-  if (!existsSync(join(options.cwd, ".git"))) return { success: false, status: "error", runId: runDir.id, planPath: runDir.planPath, refinementPath: runDir.refinementPath, error: "Resume erfordert ein Git-Repository." };
+  const gitRoot = await findGitRoot(options.cwd);
+  if (!gitRoot) return { success: false, status: "error", runId: runDir.id, planPath: runDir.planPath, refinementPath: runDir.refinementPath, error: "Resume erfordert ein Git-Repository." };
   const state = readParallelState(runDir);
   if (!state) return { success: false, status: "error", runId: runDir.id, planPath: runDir.planPath, refinementPath: runDir.refinementPath, error: "waves.json konnte nicht gelesen werden." };
   const refinement = parseStructuredRefinement(readFileSync(runDir.refinementPath, "utf8"));
@@ -279,11 +256,23 @@ export async function runResumePhase(options: ResumeOptions): Promise<ImplementR
       continue;
     }
     options.reporter?.startWave?.(waveNumber, waves.length);
-    resetTaskStatus(state, resumableTasks.map((task) => task.id));
+    const resolvedResults: TaskExecutionResult[] = [];
+    const rerunTasks: StructuredTask[] = [];
     resetWaveStatus(state, waveNumber);
+    let taskIndex = 0;
+    while (taskIndex < resumableTasks.length) {
+      const task = resumableTasks[taskIndex];
+      if (!task) break;
+      const reused = await reuseTaskPatch(options.cwd, runDir, state, task);
+      if (reused) resolvedResults.push(reused);
+      else rerunTasks.push(task);
+      taskIndex += 1;
+    }
+    if (rerunTasks.length > 0) resetTaskStatus(state, rerunTasks.map((task) => task.id));
     writeParallelState(runDir, state);
-    const results = await runWaveTasks({ cwd: options.cwd, runId: options.runId, runDir, tasks: resumableTasks, concurrency, ...(options.config ? { config: options.config } : {}), ...(options.reporter ? { reporter: options.reporter } : {}), ...(options.onStatus ? { onStatus: options.onStatus } : {}) });
-    storeWaveResults(state, results, options.reporter);
+    const rerunResults = rerunTasks.length === 0 ? [] : await runWaveTasks({ cwd: options.cwd, runId: options.runId, runDir, tasks: rerunTasks, concurrency, ...(options.config ? { config: options.config } : {}), ...(options.reporter ? { reporter: options.reporter } : {}), ...(options.onStatus ? { onStatus: options.onStatus } : {}) });
+    storeWaveResults(state, rerunResults, options.reporter);
+    const results = [...resolvedResults, ...rerunResults];
     writeParallelState(runDir, state);
     if (await finalizeWave({ cwd: options.cwd, runDir, state, waveNumber, totalWaves: waves.length, results, ...(options.skipTypecheck !== undefined ? { skipTypecheck: options.skipTypecheck } : {}), ...(options.reporter ? { reporter: options.reporter } : {}) })) {
       writeParallelState(runDir, state);

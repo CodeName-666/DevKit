@@ -2,7 +2,7 @@ roles:
   planner:
     type: claude
     model: opus
-    maxTurns: 25
+    maxTurns: 50
     allowedTools: "Write,Read,Edit,Bash,mcp__*"
     outputFormat: "json"
     sessionPersistence: false
@@ -22,7 +22,7 @@ roles:
 agentPresets:
   claude:
     model: opus
-    maxTurns: 25
+    maxTurns: 50
     allowedTools: "Write,Read,Edit,Bash,mcp__*"
     outputFormat: "json"
     sessionPersistence: false

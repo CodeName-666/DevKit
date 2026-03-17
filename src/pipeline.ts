@@ -1,11 +1,11 @@
 /**
  * @fileoverview Pipeline orchestration for plan and implementation runs.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { parse } from "yaml";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
-import { getGitHead, saveRun } from "./runDir.js";
+import { findGitRoot, getGitHead, saveRun } from "./runDir.js";
 import { createProgressReporter, type ProgressStream } from "./progress.js";
 import {
   runImplementPhase,
@@ -101,7 +101,7 @@ export async function runPipeline(task: string, cwd: string, config?: PipelineCo
   const resolvedConfig = config ?? { roles: getConfig().defaults.roles };
   const reporter = createProgressReporter({ verbose: Boolean(options.verbose), ...(options.outputStream ? { stream: options.outputStream } : {}), ...(onStatus ? { onStatus } : {}) });
   const startedAt = new Date().toISOString();
-  const gitCommitBefore = existsSync(join(cwd, ".git")) ? await getGitHead(cwd) : "";
+  const gitCommitBefore = (await findGitRoot(cwd)) ? await getGitHead(cwd) : "";
   try {
     let pipelineResult = await runPlanPhase({ task, cwd, config: resolvedConfig, contextPaths: options.contextPaths, template: options.template, structured: options.structured, parallel: options.parallel, onStatus, reporter });
     if (pipelineResult.success) {

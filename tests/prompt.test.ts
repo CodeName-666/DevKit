@@ -9,7 +9,7 @@
  * @see {@link ../src/pipelinePhases.js} for implementation
  */
 import { describe, expect, test } from "vitest";
-import { buildImplPrompt, buildPlanPrompt, buildStructuredPlanPrompt } from "../src/pipelinePhases.js";
+import { buildImplPrompt, buildPlanPrompt, buildStructuredPlanPrompt, extractJsonPayload } from "../src/pipelinePhases.js";
 import { buildTaskImplPrompt } from "../src/pipelinePhases.js";
 
 describe("prompt", () => {
@@ -52,23 +52,34 @@ describe("prompt", () => {
     expect(prompt).toContain("- Tests");
   });
 
-  test("buildStructuredPlanPrompt enthaelt Aufgabe und Datei-Budget", () => {
-    const prompt = buildStructuredPlanPrompt("Config Validation", 15);
+  test("buildStructuredPlanPrompt enthaelt Aufgabe", () => {
+    const prompt = buildStructuredPlanPrompt("Config Validation");
 
     expect(prompt).toContain("Config Validation");
-    expect(prompt).toContain("15/15");
   });
 
   test("buildStructuredPlanPrompt rendert Kontextdateien", () => {
-    const prompt = buildStructuredPlanPrompt("Config Validation", 15, [{ path: "src/config.ts", content: "export const x = 1;" }]);
+    const prompt = buildStructuredPlanPrompt("Config Validation", [{ path: "src/config.ts", content: "export const x = 1;" }]);
 
     expect(prompt).toContain("src/config.ts");
     expect(prompt).toContain("export const x = 1;");
   });
 
   test("buildStructuredPlanPrompt rendert parallel-regeln", () => {
-    const prompt = buildStructuredPlanPrompt("Config Validation", 15, [], true);
+    const prompt = buildStructuredPlanPrompt("Config Validation", [], true);
     expect(prompt).toContain("Additional rules for parallel execution");
+  });
+
+  test("extractJsonPayload wirft bei Claude CLI error_max_turns ohne result", () => {
+    const wrapper = JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: false, num_turns: 25 });
+    expect(() => extractJsonPayload(wrapper)).toThrow("Claude CLI lieferte kein Ergebnis");
+  });
+
+  test("extractJsonPayload extrahiert result aus Claude CLI wrapper", () => {
+    const refinement = { goal: "test", tasks: [] };
+    const wrapper = JSON.stringify({ type: "result", subtype: "success", result: JSON.stringify(refinement) });
+    const payload = extractJsonPayload(wrapper);
+    expect(JSON.parse(payload)).toEqual(refinement);
   });
 
   test("buildTaskImplPrompt enthaelt task-contracts", () => {

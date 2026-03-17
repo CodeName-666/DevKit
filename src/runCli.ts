@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -292,7 +292,7 @@ export async function runCli(args: string[]): Promise<CliResult> {
   return { code: 1, stdout: "", stderr: `${formatMessage(getConfig().messages.cli.errors.unknownCommand, { command })}\n` };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (realpathSync(process.argv[1]!) === realpathSync(fileURLToPath(import.meta.url))) {
   const main = async (): Promise<void> => { const args = process.argv.slice(2); const result = args.length === 0 ? await import("./tui.js").then(async ({ runTui }) => ({ ...(await runTui()), stdout: "", stderr: "" })) : await runCli(args); if (result.stdout) process.stdout.write(result.stdout); if (result.stderr) process.stderr.write(result.stderr); process.exitCode = result.code; };
   main().catch((error) => { const message = error instanceof Error ? error.message : "Unknown error"; process.stderr.write(`Unexpected error: ${message}\n`); process.exitCode = 1; });
 }

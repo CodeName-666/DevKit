@@ -61,6 +61,10 @@ function isCodexInvocation(command: string, args: string[]): boolean {
   );
 }
 
+function isGitMetaCall(command: string, args: string[]): boolean {
+  return command === "git" && (args.includes("--show-toplevel") || (args[0] === "rev-parse" && args[1] === "HEAD"));
+}
+
 function toWindowsPath(path: string): string {
   const mappedPath = /^\/mnt\/([A-Za-z])\/(.*)$/.exec(path);
   if (!mappedPath) {
@@ -86,6 +90,10 @@ describe("Verhaltens-Tests", () => {
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
         const stepName = isClaudeInvocation(options.command, options.args)
           ? "claude"
           : isCodexInvocation(options.command, options.args)
@@ -113,17 +121,22 @@ describe("Verhaltens-Tests", () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-arch-behavior-"));
 
     try {
-      runSubprocessMock.mockResolvedValue({
-        exitCode: 11,
-        stdout: "",
-        stderr: "claude failed"
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
+        return { exitCode: 11, stdout: "", stderr: "claude failed" };
       });
 
       const result = await runPipeline("Implementiere Feature", cwd);
 
       expect(result.success).toBe(false);
-      expect(runSubprocessMock).toHaveBeenCalledTimes(1);
-      const firstCall = runSubprocessMock.mock.calls[0]?.[0];
+      const nonGitCalls = runSubprocessMock.mock.calls
+        .map(([call]) => call)
+        .filter((call) => !isGitMetaCall(call.command, call.args));
+      expect(nonGitCalls).toHaveLength(1);
+      const firstCall = nonGitCalls[0];
       expect(firstCall).toBeDefined();
       expect(isClaudeInvocation(firstCall?.command ?? "", firstCall?.args ?? [])).toBe(
         true
@@ -140,6 +153,10 @@ describe("Verhaltens-Tests", () => {
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
         if (isClaudeInvocation(options.command, options.args)) {
           writeFileSync(latestPlanPath(cwd), "# Plan\n");
         }
@@ -172,6 +189,10 @@ describe("Verhaltens-Tests", () => {
 
     try {
       runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) {
+          return { exitCode: 0, stdout: cwd, stderr: "" };
+        }
+
         if (isClaudeInvocation(options.command, options.args)) {
           return {
             exitCode: 0,
@@ -179,14 +200,9 @@ describe("Verhaltens-Tests", () => {
               goal: "TASK_ABC",
               vision_alignment: "Passt.",
               architecture_impact: {
-                files_current: 14,
-                files_after: 14,
                 new_files: [],
                 modified_files: ["src/pipelinePhases.ts"],
-                loc_estimate: "+12 LOC",
-                call_depth_ok: true,
-                import_budget_ok: true,
-                budget_notes: "Im Budget."
+                summary: "Im Budget."
               },
               current_state: "Kein Structured-Handoff.",
               target_state: "Structured-Handoff ist aktiv.",

@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+
 import { createAgent } from "./agents/index.js";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import { resolveContext, type ContextFile } from "./context.js";
@@ -55,13 +55,35 @@ function emitLiveAgentOutput(agent: string, stream: "stdout" | "stderr", chunk: 
   if (!onStatus && !reporter) return;
   chunk.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "").forEach((line) => reporter ? reporter.onAgentOutput({ agent, stream, line }) : onStatus?.(`[${agent} ${stream}] ${line}`));
 }
-function countSourceFiles(cwd: string): number {
-  const srcDir = resolve(cwd, "src");
-  return existsSync(srcDir) ? readdirSync(srcDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".ts") && entry.name !== "index.ts").length : 0;
+
+export function extractJsonPayload(raw: string): string {
+  let text = raw.trim();
+  try {
+    const wrapper = JSON.parse(text) as Record<string, unknown>;
+    if (wrapper.type === "result") {
+      if (typeof wrapper.result === "string") {
+        text = wrapper.result;
+      } else {
+        const subtype = typeof wrapper.subtype === "string" ? wrapper.subtype : "unknown";
+        throw new Error(`Claude CLI lieferte kein Ergebnis (subtype: ${subtype}, turns: ${wrapper.num_turns ?? "?"})`);
+      }
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Claude CLI")) throw error;
+    /* not a wrapper – use raw text */
+  }
+  const fenceMatch = /```(?:json)?\s*\n([\s\S]*?)```/.exec(text);
+  if (fenceMatch?.[1]) text = fenceMatch[1].trim();
+  try { JSON.parse(text); return text; } catch { /* not valid yet – try to extract */ }
+  const braceMatch = /(\{[\s\S]*\})/.exec(text);
+  if (braceMatch?.[1]) {
+    try { JSON.parse(braceMatch[1]); return braceMatch[1].trim(); } catch { /* fallthrough */ }
+  }
+  return text;
 }
 
 export function buildPlanPrompt(task: string, planPath: string, sections?: string[], contextFiles?: ContextFile[]): string { const planConfig = getConfig().prompts.plan; const resolvedSections = sections ?? planConfig.defaultSections ?? []; const files = contextFiles ?? []; return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections, hasContext: files.length > 0, contextFiles: files }); }
-export function buildStructuredPlanPrompt(task: string, filesCurrent: number, contextFiles?: ContextFile[], parallel?: boolean): string { const files = contextFiles ?? []; return renderConfigTemplate(getConfig().prompts.refine.template, { task, filesCurrent, parallel: Boolean(parallel), hasParallel: Boolean(parallel), hasContext: files.length > 0, contextFiles: files }); }
+export function buildStructuredPlanPrompt(task: string, contextFiles?: ContextFile[], parallel?: boolean): string { const files = contextFiles ?? []; return renderConfigTemplate(getConfig().prompts.refine.template, { task, parallel: Boolean(parallel), hasParallel: Boolean(parallel), hasContext: files.length > 0, contextFiles: files }); }
 export function buildImplPrompt(planPath: string, scopePaths?: string[], refinementPath?: string): string { const scopes = scopePaths ?? []; return renderConfigTemplate(getConfig().prompts.impl.template, { planPath, hasScope: scopes.length > 0, scopePaths: scopes, hasRefinement: Boolean(refinementPath), refinementPath }); }
 export function buildTaskImplPrompt(planPath: string, refinementPath: string, task: StructuredTask): string { const contract = task.interface_contract; return renderConfigTemplate(getConfig().prompts.taskImpl.template, { planPath, refinementPath, taskId: task.id, taskFile: task.file, taskAction: task.action, taskDescription: task.description, hasExports: Boolean(contract && contract.exports.length > 0), taskExports: contract?.exports ?? [], hasImports: Boolean(contract && contract.imports.length > 0), taskImports: contract?.imports ?? [] }); }
 export function buildReviewPrompt(planPath: string, diffOutput: string, criteria: string[]): string { return renderConfigTemplate(getConfig().prompts.review.template, { planPath, diffOutput, criteria }); }
@@ -85,7 +107,7 @@ export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
     const plannerPlanPath = adaptPathForRuntime(runDir.planPath, plannerRuntime);
     const contextFiles = options.contextPaths?.length ? resolveContext(options.contextPaths, options.cwd) : [];
     const sections = options.template?.sections;
-    const planPrompt = options.structured ? buildStructuredPlanPrompt(options.task, countSourceFiles(options.cwd), contextFiles, options.parallel) : buildPlanPrompt(options.task, plannerPlanPath, sections, contextFiles);
+    const planPrompt = options.structured ? buildStructuredPlanPrompt(options.task, contextFiles, options.parallel) : buildPlanPrompt(options.task, plannerPlanPath, sections, contextFiles);
     if (options.dryRun) {
       const command = plannerRuntime === "windows-cmd" ? `cmd.exe /d /s /c ${planner.getCommandString()}` : planner.getCommandString();
       emitDryRun(planPrompt, resolvedConfig, command);
@@ -111,7 +133,7 @@ export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
     }
     if (options.structured) {
       try {
-        const refinement = parseStructuredRefinement(plannerResult.stdout);
+        const refinement = parseStructuredRefinement(extractJsonPayload(plannerResult.stdout));
         writeFileSync(runDir.refinementPath, JSON.stringify(refinement, null, 2), "utf8");
         writeFileSync(runDir.planPath, renderStructuredPlanMarkdown(refinement), "utf8");
         options.onStatus?.(renderConfigTemplate(status.plannerComplete, { agent: planner.type, duration: plannerDuration }));

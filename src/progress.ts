@@ -23,8 +23,8 @@ const SPINNER_FRAMES = ["\u280b", "\u2819", "\u2839", "\u2838", "\u283c", "\u283
 const FILE_PATTERNS: Array<{ pattern: RegExp; action: FileChange["action"] }> = [
   { pattern: /Tool:\s*create_file\s+(\S+)/i, action: "erstellt" },
   { pattern: /Tool:\s*(?:write_file|edit_file)\s+(\S+)/i, action: "geaendert" },
-  { pattern: /(?:Create|Created|Creating)\s+(?:file\s+)?[`"']?([^\s`"']+)[`"']?/i, action: "erstellt" },
-  { pattern: /(?:Write|Wrote|Writing|Edit|Edited|Editing|Update|Updated)\s+(?:file\s+)?[`"']?([^\s`"']+)[`"']?/i, action: "geaendert" }
+  { pattern: /(?:Create|Created|Creating)\s+file\s+[`"']?([^\s`"']+\.\w+)[`"']?/i, action: "erstellt" },
+  { pattern: /(?:Write|Wrote|Writing|Edit|Edited|Editing|Update|Updated)\s+file\s+[`"']?([^\s`"']+\.\w+)[`"']?/i, action: "geaendert" }
 ];
 
 function sanitizePath(path: string): string {
@@ -130,7 +130,7 @@ export function createProgressReporter(options: ReporterOptions): ProgressReport
     },
     finishWave: (event: WaveEvent) => {
       stop();
-      sink(`Wave ${event.index}/${event.total}: Merge + TypeScript-Check ${event.status.toUpperCase()}${event.details ? ` - ${event.details}` : ""}`);
+      sink(`Wave ${event.index}/${event.total}: Merge + Check ${event.status.toUpperCase()}${event.details ? ` - ${event.details}` : ""}`);
     },
     dispose: () => stop()
   };
