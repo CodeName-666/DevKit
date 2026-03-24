@@ -8,7 +8,7 @@
  *
  * @see {@link ../src/config/loader.js} for implementation
  */
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { renderTemplate } from "../src/config/loader.js";
 
 describe("template", () => {
@@ -34,7 +34,14 @@ describe("template", () => {
   });
 
   test("laesst unbekannte Platzhalter unveraendert", () => {
-    const result = renderTemplate("Wert: {{unknown}}", {});
-    expect(result).toBe("Wert: {{unknown}}");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      const result = renderTemplate("Wert: {{unknown}}", {});
+      expect(result).toBe("Wert: {{unknown}}");
+      expect(errorSpy).toHaveBeenCalledWith("Warnung: Template-Variable konnte nicht aufgeloest werden: unknown");
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

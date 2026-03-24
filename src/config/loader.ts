@@ -132,6 +132,10 @@ function stringifyValue(value: unknown): string {
   return "";
 }
 
+function warnMissingTemplateValue(key: string): void {
+  console.error(`Warnung: Template-Variable konnte nicht aufgeloest werden: ${key}`);
+}
+
 /**
  * Renders a template string using the provided variables.
  *
@@ -161,6 +165,7 @@ export function renderTemplate(template: string, vars: TemplateVars): string {
   return sectionsRendered.replace(/\{\{([A-Za-z0-9_.]+|\.)\}\}/g, (match, key) => {
     const value = readPath(vars, key);
     if (value === undefined || value === null) {
+      warnMissingTemplateValue(key);
       return match;
     }
 

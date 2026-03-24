@@ -144,9 +144,63 @@ describe("resumeAnalyzer", () => {
     ].join("\n"), "utf8");
 
     try {
+      const eol = process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "\r\n" : "\n";
       expect(applyPatchDirect(cwd, patchPath)).toBe("");
-      expect(readFileSync(targetPath, "utf8")).toBe("export const value = 1;\nconsole.log(value);\n");
+      expect(readFileSync(targetPath, "utf8")).toBe(`export const value = 1;${eol}console.log(value);${eol}`);
     } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("applyPatchDirect normalisiert line endings am Zielpfad", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-resume-direct-"));
+    const patchPath = join(cwd, "patch.diff");
+    const targetPath = join(cwd, "src", "new-file.ts");
+
+    mkdirSync(join(cwd, "src"), { recursive: true });
+    writeFileSync(targetPath, "const existing = true;\r\n", "utf8");
+    writeFileSync(patchPath, [
+      "diff --git a/src/new-file.ts b/src/new-file.ts",
+      "new file mode 100644",
+      "index 0000000..1111111",
+      "--- /dev/null",
+      "+++ b/src/new-file.ts",
+      "@@ -0,0 +1,2 @@",
+      "+export const value = 1;",
+      "+console.log(value);",
+      ""
+    ].join("\n"), "utf8");
+
+    try {
+      expect(applyPatchDirect(cwd, patchPath)).toBe("");
+      expect(readFileSync(targetPath, "utf8")).toBe("export const value = 1;\r\nconsole.log(value);\r\n");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("analyzeRunProgress warnt bei ungueltigem wave-index", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-resume-analysis-"));
+    const runId = "2026-03-17_10-00-01";
+    const runDir = resolveRunDir(cwd, runId);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(runDir.wavesPath, JSON.stringify({
+      concurrency: 1,
+      status: "partial",
+      waves: [{ index: 1, taskIds: ["task-1"], status: "pending", mergeStatus: "pending", typecheckStatus: "pending" }],
+      tasks: [{ id: "task-1", file: "src/a.ts", action: "modify", description: "A", dependsOn: [], wave: 10, status: "error", changedFiles: [], error: "kaputt" }]
+    }), "utf8");
+
+    try {
+      runSubprocessMock.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+      const analysis = await analyzeRunProgress(cwd, runId);
+      expect(analysis.tasks[0]).toMatchObject({ taskId: "task-1", failureCategory: "agent-error" });
+      expect(errorSpy).toHaveBeenCalledWith("Warnung: Task task-1 referenziert ungueltige Wave 10.");
+    } finally {
+      errorSpy.mockRestore();
       rmSync(cwd, { recursive: true, force: true });
     }
   });

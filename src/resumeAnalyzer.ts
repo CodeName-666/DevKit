@@ -59,6 +59,24 @@ function hasMojibake(value: string): boolean {
   return /Ã.|Â./.test(value);
 }
 
+function getWave(state: ParallelRunState, taskId: string, waveNumber: number) {
+  const wave = state.waves[waveNumber - 1];
+  if (wave) return wave;
+  console.error(`Warnung: Task ${taskId} referenziert ungueltige Wave ${waveNumber}.`);
+  return undefined;
+}
+
+function preferredLineEnding(absolutePath: string): string {
+  const existing = readText(absolutePath);
+  if (existing.includes("\r\n")) return "\r\n";
+  if (existing.includes("\n")) return "\n";
+  return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "\r\n" : "\n";
+}
+
+function normalizeLineEndings(content: string, eol: string): string {
+  return content.replace(/\r?\n/g, eol);
+}
+
 export function categorizeFailure(error?: string, stderrContent = "", mergeLogContent = "", waveError = ""): FailureCategory {
   const combined = [error ?? "", stderrContent, mergeLogContent, waveError].join("\n");
   if (combined.trim() === "") return "unknown";
@@ -86,7 +104,7 @@ export async function analyzeRunProgress(cwd: string, runId: string): Promise<Re
     const artifacts = resolveTaskArtifacts(runDir, task.id);
     const patchContent = readText(artifacts.patchPath);
     const stderrContent = readText(artifacts.stderrPath);
-    const wave = state.waves[task.wave - 1];
+    const wave = getWave(state, task.id, task.wave);
     const mergeContext = mergeLogForTask(mergeLog, task.id, task.wave);
     const failureCategory = status === "success" ? undefined : categorizeFailure(task.error, stderrContent, mergeContext, wave?.typecheckError ?? "");
     const errorMessage = status === "success" ? undefined : firstNonEmpty(task.error ?? "", firstLine(stderrContent), wave?.typecheckError ?? "", firstLine(mergeContext));
@@ -195,7 +213,7 @@ export function applyPatchDirect(cwd: string, patchPath: string): string {
     files.forEach((file) => {
       const absolutePath = resolve(cwd, file.path);
       mkdirSync(dirname(absolutePath), { recursive: true });
-      writeFileSync(absolutePath, file.content, "utf8");
+      writeFileSync(absolutePath, normalizeLineEndings(file.content, preferredLineEnding(absolutePath)), "utf8");
     });
     return "";
   } catch (error) {

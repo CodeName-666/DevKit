@@ -27,6 +27,8 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 1.2 Git Worktree bleibt haengen bei Retry
 
+- **Status:** **DONE**
+
 - **Datei:** `src/scheduler.ts:184-190`
 - **Ausloeser:** Task schlaegt fehl, Cleanup scheitert (Windows File Lock), User fuehrt Resume aus
 - **Effekt:** `git worktree add` blockiert mit "worktree already exists".
@@ -34,6 +36,8 @@ Die drei gefaehrlichsten Bereiche sind:
 - **Fix:** Vor `add` pruefen ob Worktree existiert. Falls ja: `remove --force` + neu anlegen.
 
 ### 1.3 Git Lock-Dateien bei Prozess-Crash
+
+- **Status:** **DONE**
 
 - **Datei:** `src/scheduler.ts` (kein Signal-Handler vorhanden)
 - **Ausloeser:** SIGKILL, Stromausfall, Task-Manager Kill
@@ -55,6 +59,8 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 2.1 JSON.parse ohne try/catch bei waves.json
 
+- **Status:** **DONE**
+
 - **Datei:** `src/runDir.ts:173` (`readParallelState()`)
 - **Ausloeser:** waves.json existiert aber ist korrupt (partieller Write nach Crash)
 - **Effekt:** `JSON.parse()` wirft unkontrolliert. CLI crasht mit Stack-Trace.
@@ -63,6 +69,8 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 2.2 JSON.parse ohne try/catch bei manifest.json
 
+- **Status:** **DONE**
+
 - **Datei:** `src/runDir.ts:151` (`loadManifest()`)
 - **Ausloeser:** Korrupte manifest.json (partieller Write, manueller Edit)
 - **Effekt:** CLI crasht bei jedem Befehl der den Manifest laedt.
@@ -70,6 +78,8 @@ Die drei gefaehrlichsten Bereiche sind:
 - **Fix:** try/catch, bei Fehler leeres Manifest zurueckgeben + Warnung.
 
 ### 2.3 writeFileSync fuer waves.json ist nicht atomar
+
+- **Status:** **DONE**
 
 - **Datei:** `src/runDir.ts:169` (`writeParallelState()`)
 - **Ausloeser:** Crash oder Stromausfall waehrend dem Write
@@ -90,6 +100,8 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 2.5 Subprocess-Zombies bei SIGINT
 
+- **Status:** **DONE**
+
 - **Datei:** `src/subprocess.ts:88-93`
 - **Ausloeser:** User drueckt Ctrl+C, Agent-Prozess reagiert nicht auf SIGTERM
 - **Effekt:** Nach 250ms SIGTERM, aber kein SIGKILL-Fallback. Zombie-Prozesse bleiben.
@@ -98,6 +110,8 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 2.6 storeWaveResults() kann mid-function crashen
 
+- **Status:** **DONE**
+
 - **Datei:** `src/parallelPipeline.ts:90`
 - **Ausloeser:** Task-ID im Result existiert nicht im State (Inkonsistenz)
 - **Effekt:** `getParallelTaskRecord()` wirft. Exception propagiert unkontrolliert.
@@ -105,6 +119,8 @@ Die drei gefaehrlichsten Bereiche sind:
 - **Fix:** Defensive Pruefung vor `getParallelTaskRecord()` oder try/catch pro Task.
 
 ### 2.7 applyPatch() maskiert echte Fehler
+
+- **Status:** **DONE**
 
 - **Datei:** `src/scheduler.ts:260-265`
 - **Ausloeser:** Erster `git apply` scheitert (z.B. Permission Denied),
@@ -119,6 +135,8 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 3.1 WSL-Erkennung unvollstaendig
 
+- **Status:** **OFFEN**
+
 - **Datei:** `src/pipelinePhases.ts:24`
 - **Ausloeser:** WSL ohne `WSL_DISTRO_NAME` Environment-Variable (aeltere WSL, Custom-Setups)
 - **Effekt:** Runtime als "native" erkannt. `claude` wird direkt aufgerufen statt via `cmd.exe`.
@@ -126,6 +144,8 @@ Die drei gefaehrlichsten Bereiche sind:
 - **Fix:** Zusaetzlich `/proc/version` pruefen oder `wsl.exe` Existenz testen.
 
 ### 3.2 cmd.exe-Arguments nicht escaped
+
+- **Status:** **DONE**
 
 - **Datei:** `src/agents/index.ts:98`
 - **Ausloeser:** Sonderzeichen (Quotes, Klammern) in CLI-Argumenten
@@ -135,6 +155,8 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 3.3 stdin-Pipe-Fehler nicht erkannt
 
+- **Status:** **DONE**
+
 - **Datei:** `src/subprocess.ts:110-115`
 - **Ausloeser:** Child-Prozess schliesst stdin bevor alle Daten gesendet wurden (Agent beendet sich sofort)
 - **Effekt:** Restliche Prompt-Daten gehen verloren. Agent erhaelt unvollstaendigen Prompt.
@@ -143,12 +165,16 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 3.4 Direct-Write normalisiert keine Line-Endings
 
+- **Status:** **DONE**
+
 - **Datei:** `src/resumeAnalyzer.ts:165-189`
 - **Ausloeser:** Patch auf Unix generiert (LF), auf Windows angewendet (CRLF erwartet)
 - **Effekt:** Geschriebene Datei hat gemischte Line-Endings. Nachfolgende Patches scheitern.
 - **Fix:** Line-Endings nach Extraktion normalisieren.
 
 ### 3.5 applyTaskPatchDirect() schreibt Datei vor State-Update
+
+- **Status:** **OFFEN**
 
 - **Datei:** `src/resumeAnalyzer.ts:206-217`
 - **Ausloeser:** File-Write gelingt, aber `getParallelTaskRecord()` wirft danach
@@ -158,6 +184,8 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 3.6 Wave-Index ohne Bounds-Check
 
+- **Status:** **DONE**
+
 - **Datei:** `src/resumeAnalyzer.ts:89`
 - **Ausloeser:** Task referenziert Wave 10, aber nur 5 Waves im State (korrupte Daten)
 - **Effekt:** `state.waves[9]` gibt `undefined` zurueck. Aktuell sicher durch Optional-Chaining,
@@ -165,6 +193,8 @@ Die drei gefaehrlichsten Bereiche sind:
 - **Fix:** Expliziter Bounds-Check mit Warnung.
 
 ### 3.7 Template-Variable fehlt → leerer String ohne Warnung
+
+- **Status:** **DONE**
 
 - **Datei:** `src/config/loader.ts`
 - **Ausloeser:** Typo in Template-Variable oder fehlende Variable im Context
@@ -197,7 +227,7 @@ Die drei gefaehrlichsten Bereiche sind:
 
 | # | Fix | Aufwand | Betroffene Issues |
 |---|-----|---------|-------------------|
-| 8 | stdin Error-Handler in subprocess.ts | Klein | 3.3 |
-| 9 | cmd.exe Argument-Escaping | Mittel | 3.2 |
-| 10 | Line-Ending-Normalisierung in Direct-Write | Klein | 3.4 |
-| 11 | Bounds-Checks und Template-Warnungen | Klein | 3.6, 3.7 |
+| 8 | ~~stdin Error-Handler in subprocess.ts~~ | Klein | 3.3 | **DONE** |
+| 9 | ~~cmd.exe Argument-Escaping~~ | Mittel | 3.2 | **DONE** |
+| 10 | ~~Line-Ending-Normalisierung in Direct-Write~~ | Klein | 3.4 | **DONE** |
+| 11 | ~~Bounds-Checks und Template-Warnungen~~ | Klein | 3.6, 3.7 | **DONE** |

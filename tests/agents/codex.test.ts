@@ -107,4 +107,26 @@ describe("CodexAgent", () => {
       stdin: "test-input"
     });
   });
+
+  test("run mit windows-cmd escaped Sonderzeichen im Command", async () => {
+    const agent = new CodexAgent({
+      type: "codex",
+      model: "o4 (beta)",
+      reasoningEffort: "high",
+      bypassApprovals: false
+    });
+
+    await agent.run({
+      cwd: "/tmp/project",
+      input: "test-input",
+      runtime: "windows-cmd"
+    });
+
+    expect(runSubprocessMock).toHaveBeenCalledWith({
+      command: "cmd.exe",
+      args: ["/d", "/s", "/c", 'codex --model "o4 ^(beta^)" -c "model_reasoning_effort=""high""" exec -'],
+      cwd: "/tmp/project",
+      stdin: "test-input"
+    });
+  });
 });

@@ -28,6 +28,15 @@ export type {
   CodexAgentConfig
 };
 
+function escapeCmdArg(value: string): string {
+  const escaped = value.replace(/\^/g, "^^").replace(/"/g, "\"\"").replace(/%/g, "%%").replace(/[&|<>()!]/g, "^$&");
+  return /[\s"&|<>()!%^]/.test(value) ? `"${escaped}"` : escaped;
+}
+
+function buildWindowsCommand(command: string, args: string[]): string {
+  return [command, ...args].map(escapeCmdArg).join(" ");
+}
+
 /**
  * CLI-backed agent for invoking Claude Code.
  */
@@ -95,7 +104,7 @@ export class ClaudeAgent implements CliAgent {
     const chunkCallbacks = this.getChunkCallbacks(options);
     return runSubprocess({
       command: "cmd.exe",
-      args: ["/d", "/s", "/c", this.getCommandString()],
+      args: ["/d", "/s", "/c", buildWindowsCommand("claude", this.buildArgs())],
       cwd: options.cwd,
       stdin: options.input,
       ...chunkCallbacks
@@ -198,7 +207,7 @@ export class CodexAgent implements CliAgent {
     const chunkCallbacks = this.getChunkCallbacks(options);
     return runSubprocess({
       command: "cmd.exe",
-      args: ["/d", "/s", "/c", this.getCommandString()],
+      args: ["/d", "/s", "/c", buildWindowsCommand("codex", this.buildArgs())],
       cwd: options.cwd,
       stdin: options.input,
       ...chunkCallbacks

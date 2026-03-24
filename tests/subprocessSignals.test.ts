@@ -61,4 +61,14 @@ describe("runSubprocess signal handling", () => {
 
     await expect(resultPromise).resolves.toMatchObject({ exitCode: 130, stderr: "aborted by SIGINT\n" });
   });
+
+  test("liefert stdin-pipe-fehler als subprocess-fehler", async () => {
+    const child = createChild();
+    spawnMock.mockReturnValue(child as never);
+
+    const resultPromise = runSubprocess({ command: "node", args: ["child.js"], cwd: process.cwd(), stdin: "prompt" });
+    child.stdin.emit("error", new Error("write EPIPE"));
+
+    await expect(resultPromise).resolves.toMatchObject({ exitCode: 1, stderr: "write EPIPE\n" });
+  });
 });

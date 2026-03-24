@@ -117,6 +117,14 @@ export function runSubprocess(
       options.onStderrChunk?.(chunk);
     });
 
+    child.stdin?.on("error", (error: Error) => {
+      settle({
+        exitCode: 1,
+        stdout,
+        stderr: ensureTrailingNewline(`${stderr}${error.message}`)
+      });
+    });
+
     if (options.stdin !== undefined) {
       child.stdin?.setDefaultEncoding("utf8");
       child.stdin?.end(options.stdin);

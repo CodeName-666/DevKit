@@ -132,4 +132,27 @@ describe("ClaudeAgent", () => {
       stdin: "test-input"
     });
   });
+
+  test("run mit windows-cmd escaped Sonderzeichen im Command", async () => {
+    const agent = new ClaudeAgent({
+      type: "claude",
+      model: 'claude "beta"',
+      allowedTools: "Write&(Read)",
+      outputFormat: "json value",
+      sessionPersistence: false
+    });
+
+    await agent.run({
+      cwd: "/tmp/project",
+      input: "test-input",
+      runtime: "windows-cmd"
+    });
+
+    expect(runSubprocessMock).toHaveBeenCalledWith({
+      command: "cmd.exe",
+      args: ["/d", "/s", "/c", 'claude -p --model "claude ""beta""" --allowedTools "Write^&^(Read^)" --output-format "json value" --no-session-persistence'],
+      cwd: "/tmp/project",
+      stdin: "test-input"
+    });
+  });
 });
