@@ -185,6 +185,9 @@ export async function createTaskWorktree(cwd: string, runId: string, taskId: str
   const basePath = worktreeRoot(cwd, runId);
   const taskPath = join(basePath, taskId);
   mkdirSync(basePath, { recursive: true });
+  if (existsSync(taskPath)) {
+    await runSubprocess({ command: "git", args: ["worktree", "remove", "--force", taskPath], cwd });
+  }
   const result = await runSubprocess({ command: "git", args: ["worktree", "add", "--detach", taskPath], cwd });
   if (result.exitCode !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `worktree fehlgeschlagen fuer ${taskId}`);
   return taskPath;

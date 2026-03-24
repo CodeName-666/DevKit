@@ -1,16 +1,4 @@
-/**
- * @fileoverview Run directory and manifest helpers.
- *
- * This module resolves the persisted file layout for a DevKit run and
- * stores lightweight metadata used by CLI history, diff, and rollback flows.
- */
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync
-} from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { getConfig } from "./config/loader.js";
 import type { StructuredRefinement, StructuredTask } from "./scheduler.js";
@@ -148,7 +136,12 @@ export function ensureTaskArtifacts(runDir: RunDir, taskId: string): TaskArtifac
 export function loadManifest(cwd = process.cwd()): RunManifest {
   const manifestPath = getManifestPath(cwd);
   if (!existsSync(manifestPath)) return { runs: [] };
-  return JSON.parse(readFileSync(manifestPath, "utf8")) as RunManifest;
+  try {
+    return JSON.parse(readFileSync(manifestPath, "utf8")) as RunManifest;
+  } catch {
+    console.error(`Warnung: manifest.json ist korrupt (${manifestPath}). Leeres Manifest wird verwendet.`);
+    return { runs: [] };
+  }
 }
 
 export function saveRun(run: RunEntry, cwd = process.cwd()): void {
@@ -158,7 +151,9 @@ export function saveRun(run: RunEntry, cwd = process.cwd()): void {
   if (existingIndex >= 0) manifest.runs[existingIndex] = run;
   else manifest.runs.push(run);
   mkdirSync(dirname(manifestPath), { recursive: true });
-  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), "utf8");
+  const tmpPath = manifestPath + ".tmp";
+  writeFileSync(tmpPath, JSON.stringify(manifest, null, 2), "utf8");
+  renameSync(tmpPath, manifestPath);
 }
 
 export function getRun(runId: string, cwd = process.cwd()): RunEntry | undefined {
@@ -166,11 +161,19 @@ export function getRun(runId: string, cwd = process.cwd()): RunEntry | undefined
 }
 
 export function writeParallelState(runDir: RunDir, state: ParallelRunState): void {
-  writeFileSync(runDir.wavesPath, JSON.stringify(state, null, 2), "utf8");
+  const tmpPath = runDir.wavesPath + ".tmp";
+  writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
+  renameSync(tmpPath, runDir.wavesPath);
 }
 
 export function readParallelState(runDir: RunDir): ParallelRunState | null {
-  return existsSync(runDir.wavesPath) ? JSON.parse(readFileSync(runDir.wavesPath, "utf8")) as ParallelRunState : null;
+  if (!existsSync(runDir.wavesPath)) return null;
+  try {
+    return JSON.parse(readFileSync(runDir.wavesPath, "utf8")) as ParallelRunState;
+  } catch {
+    console.error(`Warnung: waves.json ist korrupt (${runDir.wavesPath}). State wird ignoriert.`);
+    return null;
+  }
 }
 
 export function createParallelState(refinement: StructuredRefinement, waves: StructuredTask[][], concurrency: number): ParallelRunState {

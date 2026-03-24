@@ -11,8 +11,8 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { describe, expect, test } from "vitest";
-import { createRunDir, formatTimestampId, getBlockedDependency, getResumableTasks, isResumableRun, resetTaskStatus, resetWaveStatus, resolveRunDir, type ParallelRunState } from "../src/runDir.js";
+import { describe, expect, test, vi } from "vitest";
+import { createRunDir, formatTimestampId, getBlockedDependency, getResumableTasks, isResumableRun, loadManifest, readParallelState, resetTaskStatus, resetWaveStatus, resolveRunDir, type ParallelRunState } from "../src/runDir.js";
 import type { StructuredTask } from "../src/scheduler.js";
 
 function wait(ms: number): Promise<void> {
@@ -96,6 +96,35 @@ describe("runDir", () => {
 
       expect(first.id).not.toBe(second.id);
     } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("loadManifest faellt bei korruptem manifest auf leere runs zurueck", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-rundir-"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      mkdirSync(join(cwd, ".agent"), { recursive: true });
+      writeFileSync(join(cwd, ".agent", "manifest.json"), "{kaputt", "utf8");
+      expect(loadManifest(cwd)).toEqual({ runs: [] });
+    } finally {
+      errorSpy.mockRestore();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("readParallelState gibt null bei korruptem state zurueck", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-rundir-"));
+    const runDir = resolveRunDir(cwd, "2026-03-24_10-00-00");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      mkdirSync(runDir.basePath, { recursive: true });
+      writeFileSync(runDir.wavesPath, "{kaputt", "utf8");
+      expect(readParallelState(runDir)).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
       rmSync(cwd, { recursive: true, force: true });
     }
   });
