@@ -53,20 +53,27 @@ describe("prompt", () => {
   });
 
   test("buildStructuredPlanPrompt enthaelt Aufgabe", () => {
-    const prompt = buildStructuredPlanPrompt("Config Validation");
+    const prompt = buildStructuredPlanPrompt("Config Validation", "/tmp/refinement.json");
 
     expect(prompt).toContain("Config Validation");
   });
 
+  test("buildStructuredPlanPrompt enthaelt refinementPath", () => {
+    const prompt = buildStructuredPlanPrompt("Config Validation", "/tmp/refinement.json");
+
+    expect(prompt).toContain("/tmp/refinement.json");
+    expect(prompt).toContain("Write the result as a JSON file to");
+  });
+
   test("buildStructuredPlanPrompt rendert Kontextdateien", () => {
-    const prompt = buildStructuredPlanPrompt("Config Validation", [{ path: "src/config.ts", content: "export const x = 1;" }]);
+    const prompt = buildStructuredPlanPrompt("Config Validation", "/tmp/refinement.json", [{ path: "src/config.ts", content: "export const x = 1;" }]);
 
     expect(prompt).toContain("src/config.ts");
     expect(prompt).toContain("export const x = 1;");
   });
 
   test("buildStructuredPlanPrompt rendert parallel-regeln", () => {
-    const prompt = buildStructuredPlanPrompt("Config Validation", [], true);
+    const prompt = buildStructuredPlanPrompt("Config Validation", "/tmp/refinement.json", [], true);
     expect(prompt).toContain("Additional rules for parallel execution");
   });
 
@@ -83,20 +90,26 @@ describe("prompt", () => {
   });
 
   test("buildTaskImplPrompt enthaelt task-contracts", () => {
-    const prompt = buildTaskImplPrompt("/tmp/plan.md", "/tmp/refinement.json", {
-      id: "task-2",
-      file: "src/validators.ts",
-      action: "create",
-      description: "Validator bauen",
-      depends_on: ["task-1"],
-      interface_contract: {
-        exports: ["validate(input: RawConfig): ValidConfig"],
-        imports: ["src/types.ts#RawConfig", "src/types.ts#ValidConfig"]
-      }
-    });
+    const prompt = buildTaskImplPrompt(
+      "/tmp/plan.md",
+      "/tmp/refinement.json",
+      {
+        id: "task-2",
+        file: "src/validators.ts",
+        action: "create",
+        description: "Validator bauen",
+        depends_on: ["task-1"],
+        interface_contract: {
+          exports: ["validate(input: RawConfig): ValidConfig"],
+          imports: ["src/types.ts#RawConfig", "src/types.ts#ValidConfig"]
+        }
+      },
+      "Datei wurde bereits manuell editiert."
+    );
 
     expect(prompt).toContain("Task-ID: task-2");
     expect(prompt).toContain("validate(input: RawConfig): ValidConfig");
     expect(prompt).toContain("src/types.ts#RawConfig");
+    expect(prompt).toContain("Datei wurde bereits manuell editiert.");
   });
 });

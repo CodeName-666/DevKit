@@ -10,6 +10,11 @@ template: |
   - Kurzuebersicht: {{planPath}}
   - Vollstaendiger Structured-Plan: {{refinementPath}}
 
+  {{#hasExtraContext}}
+  Zusatzkontext fuer Resume:
+  {{extraContext}}
+  {{/hasExtraContext}}
+
   {{#hasExports}}
   Interface-Contract: Exporte
   {{#taskExports}}

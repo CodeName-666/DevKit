@@ -9,6 +9,9 @@
  */
 import { spawn } from "node:child_process";
 
+const SIGTERM_TIMEOUT_MS = 250;
+const SIGKILL_TIMEOUT_MS = 2_000;
+
 /**
  * Result of a subprocess invocation with captured output.
  */
@@ -71,11 +74,15 @@ export function runSubprocess(
     let stdout = "";
     let stderr = "";
     let cancelRequested = false;
+    let sigtermTimer: NodeJS.Timeout | undefined;
+    let sigkillTimer: NodeJS.Timeout | undefined;
 
     const settle = (result: SubprocessResult): void => {
       if (settled) {
         return;
       }
+      if (sigtermTimer) clearTimeout(sigtermTimer);
+      if (sigkillTimer) clearTimeout(sigkillTimer);
       process.removeListener("SIGINT", onSigint);
       settled = true;
       resolve(result);
@@ -86,11 +93,14 @@ export function runSubprocess(
       }
       cancelRequested = true;
       child.kill("SIGINT");
-      setTimeout(() => {
+      sigtermTimer = setTimeout(() => {
         if (!settled) {
           child.kill("SIGTERM");
+          sigkillTimer = setTimeout(() => {
+            if (!settled) child.kill("SIGKILL");
+          }, SIGKILL_TIMEOUT_MS);
         }
-      }, 250);
+      }, SIGTERM_TIMEOUT_MS);
     };
     process.on("SIGINT", onSigint);
 

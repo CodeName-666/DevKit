@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AnyAgentConfig } from "./agents/types.js";
@@ -42,54 +43,30 @@ export type DagNode = {
 };
 export type TaskPoolResult<T> = { index: number; value: T };
 export type TaskExecutionResult = { task: StructuredTask; status: "success" | "error"; durationMs: number; changedFiles: string[]; patchPath: string; error?: string };
-
 const TASK_ACTIONS = new Set<StructuredTask["action"]>(["create", "modify", "delete", "update"]);
-
-function readObject(value: unknown, name: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`ungueltiges Objekt fuer ${name}`);
-  return value as Record<string, unknown>;
+const trackedWorktrees = new Map<string, string>();
+let exitCleanupRegistered = false;
+export function cleanupTrackedWorktrees(): void {
+  trackedWorktrees.forEach((root, worktreePath) => {
+    spawnSync("git", ["worktree", "remove", "--force", worktreePath], { cwd: root, shell: false, stdio: "ignore" });
+  });
+  trackedWorktrees.clear();
 }
-
-function optionalObject(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
+function trackWorktree(cwd: string, worktreePath: string): void {
+  trackedWorktrees.set(worktreePath, cwd);
+  if (exitCleanupRegistered) return;
+  exitCleanupRegistered = true;
+  process.once("exit", cleanupTrackedWorktrees);
 }
-
-function readString(value: unknown, name: string): string {
-  if (typeof value !== "string") throw new Error(`ungueltiger String fuer ${name}`);
-  return value;
-}
-
-function optionalString(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-function readStringList(value: unknown, name: string): string[] {
-  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) throw new Error(`ungueltige String-Liste fuer ${name}`);
-  return value as string[];
-}
-
-function optionalStringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((entry): entry is string => typeof entry === "string");
-}
-
-function readObjectList<T>(value: unknown, name: string, map: (entry: unknown, index: number) => T): T[] {
-  if (!Array.isArray(value)) throw new Error(`ungueltige Objekt-Liste fuer ${name}`);
-  return value.map(map);
-}
-
-function optionalObjectList<T>(value: unknown, map: (entry: unknown, index: number) => T | undefined): T[] {
-  if (!Array.isArray(value)) return [];
-  return value.map(map).filter((entry): entry is T => entry !== undefined);
-}
-
-function readTaskContract(value: unknown, name: string): StructuredTaskInterfaceContract | undefined {
-  if (value === undefined || value === null) return undefined;
-  const contract = readObject(value, name);
-  return { exports: readStringList(contract.exports, `${name}.exports`), imports: readStringList(contract.imports, `${name}.imports`) };
-}
-
+function readObject(value: unknown, name: string): Record<string, unknown> { if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`ungueltiges Objekt fuer ${name}`); return value as Record<string, unknown>; }
+function optionalObject(value: unknown): Record<string, unknown> | undefined { if (!value || typeof value !== "object" || Array.isArray(value)) return undefined; return value as Record<string, unknown>; }
+function readString(value: unknown, name: string): string { if (typeof value !== "string") throw new Error(`ungueltiger String fuer ${name}`); return value; }
+function optionalString(value: unknown, fallback: string): string { return typeof value === "string" ? value : fallback; }
+function readStringList(value: unknown, name: string): string[] { if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) throw new Error(`ungueltige String-Liste fuer ${name}`); return value as string[]; }
+function optionalStringList(value: unknown): string[] { if (!Array.isArray(value)) return []; return value.filter((entry): entry is string => typeof entry === "string"); }
+function readObjectList<T>(value: unknown, name: string, map: (entry: unknown, index: number) => T): T[] { if (!Array.isArray(value)) throw new Error(`ungueltige Objekt-Liste fuer ${name}`); return value.map(map); }
+function optionalObjectList<T>(value: unknown, map: (entry: unknown, index: number) => T | undefined): T[] { if (!Array.isArray(value)) return []; return value.map(map).filter((entry): entry is T => entry !== undefined); }
+function readTaskContract(value: unknown, name: string): StructuredTaskInterfaceContract | undefined { if (value === undefined || value === null) return undefined; const contract = readObject(value, name); return { exports: readStringList(contract.exports, `${name}.exports`), imports: readStringList(contract.imports, `${name}.imports`) }; }
 function readTask(entry: unknown, index: number): StructuredTask {
   const item = readObject(entry, `tasks[${index}]`);
   const action = readString(item.action, `tasks[${index}].action`) as StructuredTask["action"];
@@ -104,7 +81,6 @@ function readTask(entry: unknown, index: number): StructuredTask {
     ...(interfaceContract ? { interface_contract: interfaceContract } : {})
   };
 }
-
 export function buildDag(tasks: StructuredTask[]): DagNode[] {
   const byId = new Map<string, DagNode>();
   tasks.forEach((task) => {
@@ -118,7 +94,6 @@ export function buildDag(tasks: StructuredTask[]): DagNode[] {
   }));
   return [...byId.values()];
 }
-
 export function computeWaves(dag: DagNode[]): StructuredTask[][] {
   const remaining = new Map(dag.map((node) => [node.task.id, { node, indegree: node.dependsOn.size }]));
   const waves: StructuredTask[][] = [];
@@ -137,7 +112,6 @@ export function computeWaves(dag: DagNode[]): StructuredTask[][] {
   }
   return waves;
 }
-
 export function validateDag(dag: DagNode[]): void {
   const ids = new Set<string>();
   dag.forEach((node) => {
@@ -146,7 +120,6 @@ export function validateDag(dag: DagNode[]): void {
   });
   computeWaves(dag);
 }
-
 export function parseStructuredRefinement(raw: string): StructuredRefinement {
   const parsed = readObject(JSON.parse(raw) as unknown, "refinement");
   const impact = optionalObject(parsed.architecture_impact);
@@ -170,17 +143,12 @@ export function parseStructuredRefinement(raw: string): StructuredRefinement {
     open_questions: optionalStringList(parsed.open_questions)
   };
 }
-
 export function renderStructuredPlanMarkdown(refinement: StructuredRefinement): string {
   const taskLines = refinement.tasks.length === 0 ? ["Keine konkreten Tasks definiert. Details siehe refinement.json."] : refinement.tasks.map((task, index) => `${index + 1}. [${task.id}] \`${task.file}\` - ${task.action}: ${task.description} (${task.depends_on.length === 0 ? "keine Abhaengigkeiten" : `depends_on: ${task.depends_on.join(", ")}`})`);
   const acceptanceLines = refinement.acceptance.length === 0 ? ["- Keine Abnahmekriterien definiert. Details siehe refinement.json."] : refinement.acceptance.map((entry) => `- ${entry}`);
   return [`# Plan: ${refinement.goal}`, "", "## Kurzbeschreibung", refinement.target_state, "", "## Verbindliche Quelle", "Dieser Structured-Run wird durch `refinement.json` gesteuert.", "Bei Widerspruechen gilt immer `refinement.json`.", "", "## Aktueller Stand", refinement.current_state, "", "## Umsetzungsschritte", ...taskLines, "", "## Abnahmekriterien", ...acceptanceLines, "", "## Hinweise", "Weitere Details, Risiken und offene Fragen stehen in `refinement.json`.", ""].join("\n");
 }
-
-function worktreeRoot(cwd: string, runId: string): string {
-  return resolve(cwd, ".agent", "worktrees", runId);
-}
-
+function worktreeRoot(cwd: string, runId: string): string { return resolve(cwd, ".agent", "worktrees", runId); }
 export async function createTaskWorktree(cwd: string, runId: string, taskId: string): Promise<string> {
   const basePath = worktreeRoot(cwd, runId);
   const taskPath = join(basePath, taskId);
@@ -190,27 +158,25 @@ export async function createTaskWorktree(cwd: string, runId: string, taskId: str
   }
   const result = await runSubprocess({ command: "git", args: ["worktree", "add", "--detach", taskPath], cwd });
   if (result.exitCode !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `worktree fehlgeschlagen fuer ${taskId}`);
+  trackWorktree(cwd, taskPath);
   return taskPath;
 }
-
 export async function extractTaskPatch(worktreePath: string): Promise<string> {
   await runSubprocess({ command: "git", args: ["add", "-A"], cwd: worktreePath });
   const result = await runSubprocess({ command: "git", args: ["diff", "--cached", "--binary", "--no-color"], cwd: worktreePath });
   if (result.exitCode !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || "patch konnte nicht erzeugt werden");
   return result.stdout;
 }
-
 export async function cleanupWorktree(cwd: string, worktreePath: string): Promise<void> {
   const result = await runSubprocess({ command: "git", args: ["worktree", "remove", "--force", worktreePath], cwd });
   if (result.exitCode !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `worktree konnte nicht entfernt werden: ${worktreePath}`);
+  trackedWorktrees.delete(worktreePath);
 }
-
 export async function readGitStatusSnapshot(cwd: string): Promise<string | null> {
   if (!existsSync(join(cwd, ".git"))) return null;
   const result = await runSubprocess({ command: "git", args: ["status", "--porcelain", "--untracked-files=all"], cwd });
   return result.exitCode === 0 ? result.stdout : null;
 }
-
 export function extractChangedFiles(status: string | null): string[] {
   if (!status) return [];
   return status.split(/\r?\n/).filter(Boolean).map((line) => {
@@ -219,7 +185,6 @@ export function extractChangedFiles(status: string | null): string[] {
     return parts[parts.length - 1] ?? entry;
   });
 }
-
 export function findScopeViolations(changedFiles: string[], scopePaths: string[], cwd: string): string[] {
   if (scopePaths.length === 0) return [];
   const scopes = scopePaths.map((scope) => resolve(cwd, scope).replace(/\\/g, "/"));
@@ -228,10 +193,8 @@ export function findScopeViolations(changedFiles: string[], scopePaths: string[]
     return !scopes.some((scope) => absoluteFile === scope || absoluteFile.startsWith(`${scope}/`));
   });
 }
-
 export function formatScopeViolation(violations: string[]): string { const preview = violations.slice(0, 5).join(", "); return `Scope-Verletzung: ${preview}${violations.length > 5 ? ` (+${violations.length - 5} weitere)` : ""}`; }
 function resolveCliRuntime(): "native" | "windows-cmd" { return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native"; }
-
 export async function runTaskPool<T, R>(tasks: T[], limit: number, runner: (task: T, index: number) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
   const active: Array<{ token: number; promise: Promise<TaskPoolResult<R> & { token: number }> }> = [];
@@ -253,25 +216,25 @@ export async function runTaskPool<T, R>(tasks: T[], limit: number, runner: (task
   }
   return results;
 }
-
 export async function isPatchApplied(cwd: string, patchPath: string): Promise<boolean> {
   if (!existsSync(patchPath)) return false;
   const result = await runSubprocess({ command: "git", args: ["apply", "--check", "--reverse", "--whitespace=nowarn", patchPath], cwd });
   return result.exitCode === 0;
 }
-
+function subprocessError(result: { stdout: string; stderr: string }): string { return result.stderr.trim() || result.stdout.trim(); }
 export async function applyPatch(cwd: string, patchPath: string): Promise<string> {
   const result = await runSubprocess({ command: "git", args: ["apply", "--whitespace=nowarn", patchPath], cwd });
   if (result.exitCode === 0) return "";
   const fallback = await runSubprocess({ command: "git", args: ["apply", "--3way", "--whitespace=nowarn", patchPath], cwd });
-  return fallback.exitCode === 0 ? "" : fallback.stderr.trim() || fallback.stdout.trim() || result.stderr.trim() || result.stdout.trim() || `Patch konnte nicht angewendet werden: ${patchPath}`;
+  if (fallback.exitCode === 0) return "";
+  const primary = subprocessError(result);
+  const secondary = subprocessError(fallback);
+  return primary && secondary && primary !== secondary ? `${primary}\nFallback (--3way): ${secondary}` : secondary || primary || `Patch konnte nicht angewendet werden: ${patchPath}`;
 }
-
 export async function runTypecheck(cwd: string): Promise<string> {
   if (!existsSync(join(cwd, "tsconfig.json"))) return "";
   try { const result = await runSubprocess({ command: "npx", args: ["tsc", "--noEmit"], cwd }); return result.exitCode === 0 ? "" : result.stderr.trim() || result.stdout.trim() || "TypeScript-Check fehlgeschlagen"; } catch { return ""; }
 }
-
 export async function executeTaskWorktree(options: { cwd: string; runId: string; task: StructuredTask; prompt: string; implementerConfig: AnyAgentConfig; stdoutPath: string; stderrPath: string; patchPath: string; reporter?: { onAgentOutput: (event: { agent: string; stream: "stdout" | "stderr"; line: string }) => void }; onStatus?: (msg: string) => void }): Promise<TaskExecutionResult> {
   const { createAgent } = await import("./agents/index.js");
   const startedAt = Date.now();

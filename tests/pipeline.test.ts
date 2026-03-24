@@ -403,6 +403,45 @@ describe("runPipeline", () => {
     }
   });
 
+  test("runPlanPhase liest refinement.json aus Datei wenn Agent sie direkt geschrieben hat", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
+
+    try {
+      const refinement = {
+        goal: "File-Based Refinement",
+        vision_alignment: "",
+        architecture_impact: { new_files: [], modified_files: ["src/a.ts"], summary: "" },
+        current_state: "",
+        target_state: "Agent schreibt Datei direkt.",
+        resolved_questions: [],
+        risks: [],
+        acceptance: ["refinement.json wird vom Agent geschrieben."],
+        tasks: [{ file: "src/a.ts", action: "modify", description: "Datei anpassen." }],
+        follow_up: [],
+        open_questions: []
+      };
+
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isClaudeInvocation(options.command, options.args)) {
+          // Simuliere: Agent schreibt refinement.json als Datei (statt stdout)
+          const runRoot = join(cwd, ".agent", "run");
+          const runId = readdirSync(runRoot).sort().at(-1)!;
+          writeFileSync(join(runRoot, runId, "refinement.json"), JSON.stringify(refinement), "utf8");
+          return { exitCode: 0, stdout: "refinement.json geschrieben.", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runPlanPhase({ task: "File-Based Refinement", cwd, structured: true });
+
+      expect(result.success).toBe(true);
+      expect(readFileSync(latestRefinementPath(cwd), "utf8")).toContain('"goal": "File-Based Refinement"');
+      expect(readFileSync(latestPlanPath(cwd), "utf8")).toContain("# Plan: File-Based Refinement");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   test("runPipeline nutzt uebergebene custom-config", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-pipeline-"));
     const config: PipelineConfig = {
@@ -625,6 +664,7 @@ describe("runPipeline", () => {
         if (options.command === "git" && options.args[0] === "diff" && options.cwd.includes("task-1")) return { exitCode: 0, stdout: "diff --git a/src/a.ts b/src/a.ts\n", stderr: "" };
         if (options.command === "git" && options.args[0] === "diff" && options.cwd.includes("task-2")) return { exitCode: 0, stdout: "diff --git a/src/b.ts b/src/b.ts\n", stderr: "" };
         if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "remove") return { exitCode: 0, stdout: "", stderr: "" };
+        if (options.command === "git" && options.args[0] === "apply" && options.args.includes("--reverse")) return { exitCode: 1, stdout: "", stderr: "not applied" };
         if (options.command === "git" && options.args[0] === "apply") return { exitCode: 0, stdout: "", stderr: "" };
         if (options.command === "npx") return { exitCode: 0, stdout: "", stderr: "" };
         return { exitCode: 0, stdout: "", stderr: "" };
@@ -901,7 +941,7 @@ describe("runPipeline", () => {
         if (isGitMetaCall(options.command, options.args)) return { exitCode: 0, stdout: cwd, stderr: "" };
         if (options.command === "git" && options.args[0] === "apply" && options.args.includes("--reverse")) {
           reverseChecks += 1;
-          return { exitCode: reverseChecks === 1 ? 1 : 0, stdout: "", stderr: reverseChecks === 1 ? "not applied" : "" };
+          return { exitCode: reverseChecks < 3 ? 1 : 0, stdout: "", stderr: reverseChecks < 3 ? "not applied" : "" };
         }
         if (options.command === "git" && options.args[0] === "apply") return { exitCode: 0, stdout: "", stderr: "" };
         return { exitCode: 0, stdout: "", stderr: "" };
@@ -923,9 +963,135 @@ describe("runPipeline", () => {
     }
   });
 
+  test("runResumePhase nutzt direct-write fuer new-file-exists", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-parallel-"));
+    const runId = "2026-03-17_10-00-06";
+    const runDir = resolveRunDir(cwd, runId);
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(join(cwd, "src"), { recursive: true });
+    mkdirSync(join(runDir.tasksPath, "task-1"), { recursive: true });
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(join(cwd, "src", "new-file.ts"), "export const stale = false;\n", "utf8");
+    writeFileSync(runDir.planPath, "# Plan\n", "utf8");
+    writeFileSync(runDir.refinementPath, JSON.stringify({
+      goal: "Parallel Resume Direct Write",
+      vision_alignment: "Passt.",
+      architecture_impact: { new_files: ["src/new-file.ts"], modified_files: [], summary: "Im Budget." },
+      current_state: "Alt",
+      target_state: "Neu",
+      resolved_questions: [],
+      risks: [],
+      acceptance: [],
+      tasks: [{ id: "task-1", file: "src/new-file.ts", action: "create", description: "Datei anlegen", depends_on: [] }],
+      follow_up: [],
+      open_questions: []
+    }), "utf8");
+    writeFileSync(runDir.wavesPath, JSON.stringify({
+      concurrency: 1,
+      status: "partial",
+      waves: [{ index: 1, taskIds: ["task-1"], status: "error", mergeStatus: "error", typecheckStatus: "pending" }],
+      tasks: [{ id: "task-1", file: "src/new-file.ts", action: "create", description: "Datei anlegen", dependsOn: [], wave: 1, status: "error", changedFiles: ["src/new-file.ts"], error: "already exists in working directory" }]
+    }), "utf8");
+    writeFileSync(join(runDir.tasksPath, "task-1", "patch.diff"), [
+      "diff --git a/src/new-file.ts b/src/new-file.ts",
+      "new file mode 100644",
+      "index 0000000..1111111",
+      "--- /dev/null",
+      "+++ b/src/new-file.ts",
+      "@@ -0,0 +1,2 @@",
+      "+export const created = true;",
+      "+console.log(created);",
+      ""
+    ].join("\n"), "utf8");
+    writeFileSync(join(cwd, ".agent", "manifest.json"), JSON.stringify({ runs: [{ runId, task: "Parallel Resume Direct Write", status: "partial", startedAt: "2026-03-11T09:00:00.000Z", completedAt: "2026-03-11T09:10:00.000Z", planPath: runDir.planPath, refinementPath: runDir.refinementPath, gitCommitBefore: "", gitCommitAfter: "" }] }), "utf8");
+
+    try {
+      let reverseChecks = 0;
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) return { exitCode: 0, stdout: cwd, stderr: "" };
+        if (options.command === "git" && options.args[0] === "apply" && options.args.includes("--reverse")) {
+          reverseChecks += 1;
+          return { exitCode: reverseChecks === 1 ? 1 : 0, stdout: "", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runResumePhase({ runId, cwd, config: DEFAULTS, skipTypecheck: true });
+      const codexTaskRuns = runSubprocessMock.mock.calls.filter(([call]) => isCodexInvocation(call.command, call.args));
+      const directApplyCalls = runSubprocessMock.mock.calls.filter(([call]) => call.command === "git" && call.args[0] === "apply" && !call.args.includes("--reverse"));
+
+      expect(result.success).toBe(true);
+      expect(codexTaskRuns).toHaveLength(0);
+      expect(directApplyCalls).toHaveLength(0);
+      expect(readFileSync(join(cwd, "src", "new-file.ts"), "utf8")).toBe("export const created = true;\nconsole.log(created);\n");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("runResumePhase gibt bei merge-conflict den aktuellen Datei-Kontext weiter", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-parallel-"));
+    const runId = "2026-03-17_10-00-07";
+    const runDir = resolveRunDir(cwd, runId);
+    mkdirSync(join(cwd, ".git"), { recursive: true });
+    mkdirSync(join(cwd, "src"), { recursive: true });
+    mkdirSync(join(runDir.tasksPath, "task-1"), { recursive: true });
+    mkdirSync(runDir.basePath, { recursive: true });
+    writeFileSync(join(cwd, "src", "conflict.ts"), "export const current = 1;\n", "utf8");
+    writeFileSync(runDir.planPath, "# Plan\n", "utf8");
+    writeFileSync(runDir.refinementPath, JSON.stringify({
+      goal: "Parallel Resume Context",
+      vision_alignment: "Passt.",
+      architecture_impact: { new_files: [], modified_files: ["src/conflict.ts"], summary: "Im Budget." },
+      current_state: "Alt",
+      target_state: "Neu",
+      resolved_questions: [],
+      risks: [],
+      acceptance: [],
+      tasks: [{ id: "task-1", file: "src/conflict.ts", action: "modify", description: "Datei reparieren", depends_on: [] }],
+      follow_up: [],
+      open_questions: []
+    }), "utf8");
+    writeFileSync(runDir.wavesPath, JSON.stringify({
+      concurrency: 1,
+      status: "partial",
+      waves: [{ index: 1, taskIds: ["task-1"], status: "error", mergeStatus: "error", typecheckStatus: "pending" }],
+      tasks: [{ id: "task-1", file: "src/conflict.ts", action: "modify", description: "Datei reparieren", dependsOn: [], wave: 1, status: "error", changedFiles: ["src/conflict.ts"], error: "patch does not apply" }]
+    }), "utf8");
+    writeFileSync(join(runDir.tasksPath, "task-1", "patch.diff"), "diff --git a/src/conflict.ts b/src/conflict.ts\n", "utf8");
+    writeFileSync(join(runDir.tasksPath, "task-1", "stderr.txt"), "patch does not apply\n", "utf8");
+    writeFileSync(join(cwd, ".agent", "manifest.json"), JSON.stringify({ runs: [{ runId, task: "Parallel Resume Context", status: "partial", startedAt: "2026-03-11T09:00:00.000Z", completedAt: "2026-03-11T09:10:00.000Z", planPath: runDir.planPath, refinementPath: runDir.refinementPath, gitCommitBefore: "", gitCommitAfter: "" }] }), "utf8");
+
+    try {
+      let codexPrompt = "";
+      runSubprocessMock.mockImplementation(async (options) => {
+        if (isGitMetaCall(options.command, options.args)) return { exitCode: 0, stdout: cwd, stderr: "" };
+        if (options.command === "git" && options.args[0] === "apply" && options.args.includes("--reverse")) return { exitCode: 1, stdout: "", stderr: "not applied" };
+        if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "add") return { exitCode: 0, stdout: "", stderr: "" };
+        if (isCodexInvocation(options.command, options.args)) {
+          codexPrompt = options.stdin ?? options.args[1] ?? "";
+          return { exitCode: 0, stdout: "Tool: edit_file src/conflict.ts", stderr: "" };
+        }
+        if (options.command === "git" && options.args[0] === "status") return { exitCode: 0, stdout: " M src/conflict.ts\n", stderr: "" };
+        if (options.command === "git" && options.args[0] === "diff") return { exitCode: 0, stdout: "diff --git a/src/conflict.ts b/src/conflict.ts\n", stderr: "" };
+        if (options.command === "git" && options.args[0] === "worktree" && options.args[1] === "remove") return { exitCode: 0, stdout: "", stderr: "" };
+        if (options.command === "git" && options.args[0] === "apply") return { exitCode: 0, stdout: "", stderr: "" };
+        return { exitCode: 0, stdout: "", stderr: "" };
+      });
+
+      const result = await runResumePhase({ runId, cwd, config: DEFAULTS, skipTypecheck: true });
+
+      expect(result.success).toBe(true);
+      expect(codexPrompt).toContain("aktuellen Datei-Stand");
+      expect(codexPrompt).toContain("export const current = 1;");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   test("runParallelImplementPhase verweist bei bestehendem state auf resume", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-parallel-"));
-    const runId = "2026-03-11_10-00-06";
+    const runId = "2026-03-11_10-00-08";
     const runDir = resolveRunDir(cwd, runId);
     mkdirSync(runDir.basePath, { recursive: true });
     writeFileSync(runDir.planPath, "# Plan\n", "utf8");

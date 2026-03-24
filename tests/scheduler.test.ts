@@ -1,15 +1,21 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { applyPatch, buildDag, computeWaves, createTaskWorktree, isPatchApplied, parseStructuredRefinement, runTypecheck } from "../src/scheduler.js";
+import { applyPatch, buildDag, cleanupTrackedWorktrees, computeWaves, createTaskWorktree, isPatchApplied, parseStructuredRefinement, runTypecheck } from "../src/scheduler.js";
 import { runSubprocess } from "../src/subprocess.js";
+
+vi.mock("node:child_process", () => ({
+  spawnSync: vi.fn()
+}));
 
 vi.mock("../src/subprocess.js", () => ({
   runSubprocess: vi.fn()
 }));
 
 const runSubprocessMock = vi.mocked(runSubprocess);
+const spawnSyncMock = vi.mocked(spawnSync);
 
 function refinementJson(tasks: unknown[]): string {
   return JSON.stringify({
@@ -34,6 +40,7 @@ function refinementJson(tasks: unknown[]): string {
 describe("scheduler", () => {
   beforeEach(() => {
     runSubprocessMock.mockReset();
+    spawnSyncMock.mockReset();
   });
 
   test("parseStructuredRefinement vergibt fallback-ids", () => {
@@ -116,6 +123,11 @@ describe("scheduler", () => {
     expect(runSubprocessMock.mock.calls[1]?.[0].args).toEqual(["apply", "--3way", "--whitespace=nowarn", "patch.diff"]);
   });
 
+  test("applyPatch aggregiert primären und fallback-fehler", async () => {
+    runSubprocessMock.mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "Permission denied" }).mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "CONFLICT (content)" });
+    await expect(applyPatch(process.cwd(), "patch.diff")).resolves.toBe("Permission denied\nFallback (--3way): CONFLICT (content)");
+  });
+
   test("createTaskWorktree entfernt vorhandenen worktree vor neuem add", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "devkit-scheduler-"));
     const taskPath = join(cwd, ".agent", "worktrees", "run-1", "task-1");
@@ -126,6 +138,21 @@ describe("scheduler", () => {
       await expect(createTaskWorktree(cwd, "run-1", "task-1")).resolves.toBe(taskPath);
       expect(runSubprocessMock.mock.calls[0]?.[0].args).toEqual(["worktree", "remove", "--force", taskPath]);
       expect(runSubprocessMock.mock.calls[1]?.[0].args).toEqual(["worktree", "add", "--detach", taskPath]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("cleanupTrackedWorktrees entfernt verbliebene worktrees synchron", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-scheduler-"));
+    const taskPath = join(cwd, ".agent", "worktrees", "run-1", "task-1");
+    mkdirSync(taskPath, { recursive: true });
+    runSubprocessMock.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+
+    try {
+      await createTaskWorktree(cwd, "run-1", "task-1");
+      cleanupTrackedWorktrees();
+      expect(spawnSyncMock).toHaveBeenCalledWith("git", ["worktree", "remove", "--force", taskPath], { cwd, shell: false, stdio: "ignore" });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

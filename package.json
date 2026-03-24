@@ -28,6 +28,7 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
+    "@rollup/rollup-win32-x64-msvc": "^4.60.0",
     "yaml": "^2.8.2"
   }
 }

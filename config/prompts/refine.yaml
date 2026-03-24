@@ -51,19 +51,19 @@ template: |
   Budget:
   - You have a limited number of tool-use turns. Plan your analysis carefully.
   - Spend at most 60-70% of your turns on repository analysis.
-  - Reserve the remaining turns to formulate and output the JSON result.
+  - Reserve the remaining turns to formulate and write the JSON result file.
   - If you are unsure about details, make reasonable assumptions rather than exhaustively exploring.
 
   Important output rules:
-  - Output valid JSON only
-  - Do not wrap the JSON in markdown code fences
-  - Do not output explanatory text before or after the JSON
-  - All keys must always be present
+  - Write the result as a JSON file to: {{refinementPath}}
+  - Use the Write tool to create the file — do NOT output JSON to stdout
+  - The file must contain valid JSON with all keys present
   - Use empty arrays [] when a section has no entries
   - Content inside JSON should be in german language
   - If repository reality shows parts of the request are outdated, correct that explicitly
+  - After writing the file, output a short confirmation message (not JSON)
 
-  Format:
+  JSON schema for {{refinementPath}}:
   {
       "goal": string,
       "vision_alignment": string,

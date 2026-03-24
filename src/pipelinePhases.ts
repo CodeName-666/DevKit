@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { createAgent } from "./agents/index.js";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
-import { resolveContext, type ContextFile } from "./context.js";
+import { resolveContext, type ContextFile } from "./defaults.js";
 import { createRunDir, formatTimestampId, resolveRunDir } from "./runDir.js";
 import { extractChangedFiles, findScopeViolations, formatScopeViolation, parseStructuredRefinement, renderStructuredPlanMarkdown, readGitStatusSnapshot, type StructuredTask } from "./scheduler.js";
 type RoleConfig = ReturnType<typeof getConfig>["defaults"]["roles"];
@@ -83,9 +83,9 @@ export function extractJsonPayload(raw: string): string {
 }
 
 export function buildPlanPrompt(task: string, planPath: string, sections?: string[], contextFiles?: ContextFile[]): string { const planConfig = getConfig().prompts.plan; const resolvedSections = sections ?? planConfig.defaultSections ?? []; const files = contextFiles ?? []; return renderConfigTemplate(planConfig.template, { task, planPath, sections: resolvedSections, hasContext: files.length > 0, contextFiles: files }); }
-export function buildStructuredPlanPrompt(task: string, contextFiles?: ContextFile[], parallel?: boolean): string { const files = contextFiles ?? []; return renderConfigTemplate(getConfig().prompts.refine.template, { task, parallel: Boolean(parallel), hasParallel: Boolean(parallel), hasContext: files.length > 0, contextFiles: files }); }
+export function buildStructuredPlanPrompt(task: string, refinementPath: string, contextFiles?: ContextFile[], parallel?: boolean): string { const files = contextFiles ?? []; return renderConfigTemplate(getConfig().prompts.refine.template, { task, refinementPath, parallel: Boolean(parallel), hasParallel: Boolean(parallel), hasContext: files.length > 0, contextFiles: files }); }
 export function buildImplPrompt(planPath: string, scopePaths?: string[], refinementPath?: string): string { const scopes = scopePaths ?? []; return renderConfigTemplate(getConfig().prompts.impl.template, { planPath, hasScope: scopes.length > 0, scopePaths: scopes, hasRefinement: Boolean(refinementPath), refinementPath }); }
-export function buildTaskImplPrompt(planPath: string, refinementPath: string, task: StructuredTask): string { const contract = task.interface_contract; return renderConfigTemplate(getConfig().prompts.taskImpl.template, { planPath, refinementPath, taskId: task.id, taskFile: task.file, taskAction: task.action, taskDescription: task.description, hasExports: Boolean(contract && contract.exports.length > 0), taskExports: contract?.exports ?? [], hasImports: Boolean(contract && contract.imports.length > 0), taskImports: contract?.imports ?? [] }); }
+export function buildTaskImplPrompt(planPath: string, refinementPath: string, task: StructuredTask, extraContext?: string): string { const contract = task.interface_contract; return renderConfigTemplate(getConfig().prompts.taskImpl.template, { planPath, refinementPath, taskId: task.id, taskFile: task.file, taskAction: task.action, taskDescription: task.description, hasExports: Boolean(contract && contract.exports.length > 0), taskExports: contract?.exports ?? [], hasImports: Boolean(contract && contract.imports.length > 0), taskImports: contract?.imports ?? [], hasExtraContext: Boolean(extraContext && extraContext.trim() !== ""), extraContext: extraContext ?? "" }); }
 export function buildReviewPrompt(planPath: string, diffOutput: string, criteria: string[]): string { return renderConfigTemplate(getConfig().prompts.review.template, { planPath, diffOutput, criteria }); }
 function emitDryRun(prompt: string, config: PipelineConfig, command: string): void { process.stdout.write("=== PLANNER PROMPT ===\n"); process.stdout.write(`${prompt}\n`); process.stdout.write("=== CONFIG ===\n"); process.stdout.write(`${JSON.stringify(config, null, 2)}\n`); process.stdout.write("=== AGENT COMMAND ===\n"); process.stdout.write(`${command}\n`); }
 
@@ -107,7 +107,8 @@ export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
     const plannerPlanPath = adaptPathForRuntime(runDir.planPath, plannerRuntime);
     const contextFiles = options.contextPaths?.length ? resolveContext(options.contextPaths, options.cwd) : [];
     const sections = options.template?.sections;
-    const planPrompt = options.structured ? buildStructuredPlanPrompt(options.task, contextFiles, options.parallel) : buildPlanPrompt(options.task, plannerPlanPath, sections, contextFiles);
+    const plannerRefinementPath = adaptPathForRuntime(runDir.refinementPath, plannerRuntime);
+    const planPrompt = options.structured ? buildStructuredPlanPrompt(options.task, plannerRefinementPath, contextFiles, options.parallel) : buildPlanPrompt(options.task, plannerPlanPath, sections, contextFiles);
     if (options.dryRun) {
       const command = plannerRuntime === "windows-cmd" ? `cmd.exe /d /s /c ${planner.getCommandString()}` : planner.getCommandString();
       emitDryRun(planPrompt, resolvedConfig, command);
@@ -133,7 +134,15 @@ export async function runPlanPhase(options: PlanOptions): Promise<PlanResult> {
     }
     if (options.structured) {
       try {
-        const refinement = parseStructuredRefinement(extractJsonPayload(plannerResult.stdout));
+        if (!existsSync(runDir.refinementPath)) {
+          // Fallback: Agent hat die Datei nicht geschrieben — stdout parsen
+          const refinement = parseStructuredRefinement(extractJsonPayload(plannerResult.stdout));
+          writeFileSync(runDir.refinementPath, JSON.stringify(refinement, null, 2), "utf8");
+        } else {
+          // Primaerer Pfad: Agent hat refinement.json direkt geschrieben — validieren
+          parseStructuredRefinement(readFileSync(runDir.refinementPath, "utf8"));
+        }
+        const refinement = parseStructuredRefinement(readFileSync(runDir.refinementPath, "utf8"));
         writeFileSync(runDir.refinementPath, JSON.stringify(refinement, null, 2), "utf8");
         writeFileSync(runDir.planPath, renderStructuredPlanMarkdown(refinement), "utf8");
         options.onStatus?.(renderConfigTemplate(status.plannerComplete, { agent: planner.type, duration: plannerDuration }));

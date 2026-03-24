@@ -22,6 +22,13 @@ import {
   type ParallelRunState
 } from "./runDir.js";
 import {
+  analyzeRunProgress,
+  applyTaskPatchDirect,
+  buildResumePlan,
+  buildResumeTaskContext,
+  reuseTaskPatch
+} from "./resumeAnalyzer.js";
+import {
   applyPatch,
   buildDag,
   computeWaves,
@@ -41,25 +48,20 @@ type PipelineConfig = { roles: RoleConfig };
 type ParallelReporter = NonNullable<ImplementOptions["reporter"]>;
 export type ParallelImplementOptions = ImplementOptions & { concurrency?: number; skipTypecheck?: boolean };
 export type ResumeOptions = { runId: string; cwd: string; config?: PipelineConfig; concurrency?: number; skipTypecheck?: boolean; verbose?: boolean; onStatus?: (msg: string) => void; reporter?: ParallelReporter };
-
 function resolveCliRuntime(): "native" | "windows-cmd" { return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native"; }
-
 function adaptPathForRuntime(filePath: string, runtime: "native" | "windows-cmd"): string {
   if (runtime !== "windows-cmd" || /^[A-Za-z]:[\\/]/.test(filePath)) return filePath;
   const mappedPath = /^\/mnt\/([A-Za-z])\/(.*)$/.exec(filePath);
   return mappedPath ? `${mappedPath[1]?.toUpperCase()}:\\${(mappedPath[2] ?? "").replace(/\//g, "\\")}` : filePath;
 }
-
 function resolvedConfig(config?: PipelineConfig): PipelineConfig { return config ?? { roles: getConfig().defaults.roles }; }
 function waveRecords(state: ParallelRunState, waveNumber: number) { return state.tasks.filter((task) => task.wave === waveNumber); }
-
 function waveStatus(state: ParallelRunState, waveNumber: number): "success" | "partial" | "error" {
   const records = waveRecords(state, waveNumber);
   const hasFailure = records.some((task) => task.status === "error" || task.status === "skipped");
   return hasFailure ? (records.some((task) => task.status === "success") ? "partial" : "error") : "success";
 }
-
-async function runWaveTasks(options: { cwd: string; runId: string; runDir: ReturnType<typeof resolveRunDir>; config?: PipelineConfig; scopePaths?: string[]; tasks: StructuredTask[]; concurrency: number; reporter?: ParallelReporter; onStatus?: (msg: string) => void }): Promise<TaskExecutionResult[]> {
+async function runWaveTasks(options: { cwd: string; runId: string; runDir: ReturnType<typeof resolveRunDir>; config?: PipelineConfig; scopePaths?: string[]; tasks: StructuredTask[]; concurrency: number; extraContextByTask?: Map<string, string>; reporter?: ParallelReporter; onStatus?: (msg: string) => void }): Promise<TaskExecutionResult[]> {
   const runtime = resolveCliRuntime();
   const config = resolvedConfig(options.config);
   return runTaskPool(options.tasks, options.concurrency, (task) => {
@@ -70,7 +72,7 @@ async function runWaveTasks(options: { cwd: string; runId: string; runDir: Retur
       cwd: options.cwd,
       runId: options.runId,
       task,
-      prompt: buildTaskImplPrompt(adaptPathForRuntime(options.runDir.planPath, runtime), adaptPathForRuntime(options.runDir.refinementPath, runtime), task),
+      prompt: buildTaskImplPrompt(adaptPathForRuntime(options.runDir.planPath, runtime), adaptPathForRuntime(options.runDir.refinementPath, runtime), task, options.extraContextByTask?.get(task.id)),
       implementerConfig: config.roles.implementer,
       stdoutPath: artifacts.stdoutPath,
       stderrPath: artifacts.stderrPath,
@@ -80,13 +82,13 @@ async function runWaveTasks(options: { cwd: string; runId: string; runDir: Retur
     });
   });
 }
-
 function storeWaveResults(state: ParallelRunState, results: TaskExecutionResult[], reporter?: ParallelReporter): void {
   let index = 0;
   while (index < results.length) {
     const result = results[index];
     if (!result) break;
-    const record = getParallelTaskRecord(state, result.task.id);
+    const record = state.tasks.find((entry) => entry.id === result.task.id);
+    if (!record) { index += 1; continue; }
     record.status = result.status;
     record.changedFiles = result.changedFiles;
     record.durationMs = result.durationMs;
@@ -117,16 +119,6 @@ async function mergeWaveResults(cwd: string, runDir: ReturnType<typeof resolveRu
     index += 1;
   }
   return "";
-}
-
-async function reuseTaskPatch(cwd: string, runDir: ReturnType<typeof resolveRunDir>, state: ParallelRunState, task: StructuredTask): Promise<TaskExecutionResult | null> {
-  const { patchPath } = ensureTaskArtifacts(runDir, task.id);
-  if (!existsSync(patchPath) || readFileSync(patchPath, "utf8").trim() === "") return null;
-  const record = getParallelTaskRecord(state, task.id);
-  if (!await isPatchApplied(cwd, patchPath) && await applyPatch(cwd, patchPath) !== "") return null;
-  record.status = "success";
-  delete record.error;
-  return { task, status: "success", durationMs: record.durationMs ?? 0, changedFiles: record.changedFiles, patchPath };
 }
 
 async function finalizeWave(options: { cwd: string; runDir: ReturnType<typeof resolveRunDir>; state: ParallelRunState; waveNumber: number; totalWaves: number; results: TaskExecutionResult[]; skipTypecheck?: boolean; reporter?: ParallelReporter }): Promise<boolean> {
@@ -244,8 +236,11 @@ export async function runResumePhase(options: ResumeOptions): Promise<ImplementR
   const refinement = parseStructuredRefinement(readFileSync(runDir.refinementPath, "utf8"));
   const waves = computeWaves(buildDag(refinement.tasks));
   const concurrency = Math.max(1, options.concurrency ?? state.concurrency ?? 3);
+  const analysis = await analyzeRunProgress(options.cwd, options.runId);
+  const plan = buildResumePlan(analysis);
   state.concurrency = concurrency;
   appendMergeLog(runDir, `Resume gestartet (concurrency=${concurrency}${options.skipTypecheck ? ", skip-typecheck" : ""})`);
+  options.onStatus?.(plan.summary);
   let waveIndex = 0;
   while (waveIndex < waves.length) {
     const waveNumber = waveIndex + 1;
@@ -258,19 +253,34 @@ export async function runResumePhase(options: ResumeOptions): Promise<ImplementR
     options.reporter?.startWave?.(waveNumber, waves.length);
     const resolvedResults: TaskExecutionResult[] = [];
     const rerunTasks: StructuredTask[] = [];
+    const extraContextByTask = new Map<string, string>();
     resetWaveStatus(state, waveNumber);
     let taskIndex = 0;
     while (taskIndex < resumableTasks.length) {
       const task = resumableTasks[taskIndex];
       if (!task) break;
-      const reused = await reuseTaskPatch(options.cwd, runDir, state, task);
-      if (reused) resolvedResults.push(reused);
-      else rerunTasks.push(task);
+      const strategy = plan.strategies.get(task.id);
+      if (strategy?.action === "direct-write") {
+        const directWrite = await applyTaskPatchDirect(options.cwd, runDir, state, task);
+        if (directWrite) resolvedResults.push(directWrite);
+        else {
+          extraContextByTask.set(task.id, buildResumeTaskContext(options.cwd, task.file, `Direct-write konnte den vorhandenen Patch nicht anwenden. ${strategy.reason}`));
+          rerunTasks.push(task);
+        }
+      } else if (strategy?.action === "rerun-with-context") {
+        extraContextByTask.set(task.id, buildResumeTaskContext(options.cwd, task.file, strategy.context));
+        rerunTasks.push(task);
+      } else if (strategy?.action === "rerun") rerunTasks.push(task);
+      else {
+        const reused = await reuseTaskPatch(options.cwd, runDir, state, task);
+        if (reused) resolvedResults.push(reused);
+        else rerunTasks.push(task);
+      }
       taskIndex += 1;
     }
     if (rerunTasks.length > 0) resetTaskStatus(state, rerunTasks.map((task) => task.id));
     writeParallelState(runDir, state);
-    const rerunResults = rerunTasks.length === 0 ? [] : await runWaveTasks({ cwd: options.cwd, runId: options.runId, runDir, tasks: rerunTasks, concurrency, ...(options.config ? { config: options.config } : {}), ...(options.reporter ? { reporter: options.reporter } : {}), ...(options.onStatus ? { onStatus: options.onStatus } : {}) });
+    const rerunResults = rerunTasks.length === 0 ? [] : await runWaveTasks({ cwd: options.cwd, runId: options.runId, runDir, tasks: rerunTasks, concurrency, ...(extraContextByTask.size > 0 ? { extraContextByTask } : {}), ...(options.config ? { config: options.config } : {}), ...(options.reporter ? { reporter: options.reporter } : {}), ...(options.onStatus ? { onStatus: options.onStatus } : {}) });
     storeWaveResults(state, rerunResults, options.reporter);
     const results = [...resolvedResults, ...rerunResults];
     writeParallelState(runDir, state);

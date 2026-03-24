@@ -188,10 +188,10 @@ Die drei gefaehrlichsten Bereiche sind:
 
 | # | Fix | Aufwand | Betroffene Issues |
 |---|-----|---------|-------------------|
-| 4 | Process-Exit-Handler fuer Worktree-Cleanup | Mittel | 1.3, 2.4 |
-| 5 | SIGKILL-Fallback nach Timeout in subprocess.ts | Klein | 2.5 |
-| 6 | Defensive Guards in storeWaveResults() | Klein | 2.6 |
-| 7 | Beide Fehlermeldungen in applyPatch() aggregieren | Klein | 2.7 |
+| 4 | ~~Process-Exit-Handler fuer Worktree-Cleanup~~ | Mittel | 1.3, 2.4 | **DONE** |
+| 5 | ~~SIGKILL-Fallback nach Timeout in subprocess.ts~~ | Klein | 2.5 | **DONE** |
+| 6 | ~~Defensive Guards in storeWaveResults()~~ | Klein | 2.6 | **DONE** |
+| 7 | ~~Beide Fehlermeldungen in applyPatch() aggregieren~~ | Klein | 2.7 | **DONE** |
 
 ### Phase 3: Mittelfristig (Edge-Case-Haertung)
 
