@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { applyPatch, buildDag, cleanupTrackedWorktrees, computeWaves, createTaskWorktree, isPatchApplied, parseStructuredRefinement, runTypecheck } from "../src/scheduler.js";
+import { applyPatch, buildDag, checkPatchApplyState, cleanupTrackedWorktrees, computeWaves, createTaskWorktree, isPatchApplied, parseStructuredRefinement, runTypecheck } from "../src/scheduler.js";
 import { runSubprocess } from "../src/subprocess.js";
 
 vi.mock("node:child_process", () => ({
@@ -112,6 +112,30 @@ describe("scheduler", () => {
       const patchPath = join(cwd, "patch.diff");
       writeFileSync(patchPath, "diff --git a/src/a.ts b/src/a.ts\n", "utf8");
       await expect(isPatchApplied(cwd, patchPath)).resolves.toBe(true);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("checkPatchApplyState unterscheidet applied/unapplied/partial/missing", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "devkit-scheduler-"));
+    try {
+      const patchPath = join(cwd, "patch.diff");
+      writeFileSync(patchPath, "diff --git a/src/a.ts b/src/a.ts\n", "utf8");
+
+      await expect(checkPatchApplyState(cwd, join(cwd, "missing.diff"))).resolves.toBe("missing");
+
+      runSubprocessMock.mockReset();
+      runSubprocessMock.mockResolvedValueOnce({ exitCode: 0, stdout: "", stderr: "" });
+      await expect(checkPatchApplyState(cwd, patchPath)).resolves.toBe("applied");
+
+      runSubprocessMock.mockReset();
+      runSubprocessMock.mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" }).mockResolvedValueOnce({ exitCode: 0, stdout: "", stderr: "" });
+      await expect(checkPatchApplyState(cwd, patchPath)).resolves.toBe("unapplied");
+
+      runSubprocessMock.mockReset();
+      runSubprocessMock.mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" }).mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
+      await expect(checkPatchApplyState(cwd, patchPath)).resolves.toBe("partial");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

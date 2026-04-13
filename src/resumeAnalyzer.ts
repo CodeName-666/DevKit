@@ -12,6 +12,7 @@ import {
 import {
   applyPatch,
   isPatchApplied,
+  isWslRuntime,
   type StructuredTask,
   type TaskExecutionResult
 } from "./scheduler.js";
@@ -70,7 +71,7 @@ function preferredLineEnding(absolutePath: string): string {
   const existing = readText(absolutePath);
   if (existing.includes("\r\n")) return "\r\n";
   if (existing.includes("\n")) return "\n";
-  return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "\r\n" : "\n";
+  return process.platform === "win32" || isWslRuntime() ? "\r\n" : "\n";
 }
 
 function normalizeLineEndings(content: string, eol: string): string {
@@ -224,12 +225,18 @@ export function applyPatchDirect(cwd: string, patchPath: string): string {
 export async function applyTaskPatchDirect(cwd: string, runDir: RunDir, state: ParallelRunState, task: StructuredTask): Promise<TaskExecutionResult | null> {
   const { patchPath } = resolveTaskArtifacts(runDir, task.id);
   if (readText(patchPath).trim() === "") return null;
+  let record: ReturnType<typeof getParallelTaskRecord>;
+  try {
+    record = getParallelTaskRecord(state, task.id);
+  } catch (error) {
+    appendMergeLog(runDir, `[resume] ${task.id} direct-write abgebrochen: ${error instanceof Error ? error.message : "State fehlt"}`);
+    return null;
+  }
   const directWriteError = applyPatchDirect(cwd, patchPath);
   if (directWriteError !== "") {
     appendMergeLog(runDir, `[resume] ${task.id} direct-write-fehler: ${directWriteError}`);
     return null;
   }
-  const record = getParallelTaskRecord(state, task.id);
   record.status = "success";
   delete record.error;
   return taskResult(state, task, patchPath);

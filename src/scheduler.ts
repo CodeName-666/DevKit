@@ -1,8 +1,19 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AnyAgentConfig } from "./agents/types.js";
 import { runSubprocess } from "./subprocess.js";
+
+export type CliRuntime = "native" | "windows-cmd";
+let cachedWslFlag: boolean | null = null;
+function detectWsl(): boolean {
+  if (process.platform !== "linux") return false;
+  if (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP) return true;
+  try { return existsSync("/proc/version") && /microsoft|wsl/i.test(readFileSync("/proc/version", "utf8")); } catch { return false; }
+}
+export function isWslRuntime(): boolean { if (cachedWslFlag === null) cachedWslFlag = detectWsl(); return cachedWslFlag; }
+export function resolveCliRuntime(): CliRuntime { return process.platform === "win32" || isWslRuntime() ? "windows-cmd" : "native"; }
+export function resetRuntimeCacheForTest(): void { cachedWslFlag = null; }
 
 export type StructuredTaskInterfaceContract = {
   exports: string[];
@@ -194,7 +205,6 @@ export function findScopeViolations(changedFiles: string[], scopePaths: string[]
   });
 }
 export function formatScopeViolation(violations: string[]): string { const preview = violations.slice(0, 5).join(", "); return `Scope-Verletzung: ${preview}${violations.length > 5 ? ` (+${violations.length - 5} weitere)` : ""}`; }
-function resolveCliRuntime(): "native" | "windows-cmd" { return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native"; }
 export async function runTaskPool<T, R>(tasks: T[], limit: number, runner: (task: T, index: number) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
   const active: Array<{ token: number; promise: Promise<TaskPoolResult<R> & { token: number }> }> = [];
@@ -216,10 +226,18 @@ export async function runTaskPool<T, R>(tasks: T[], limit: number, runner: (task
   }
   return results;
 }
+export type PatchApplyState = "applied" | "unapplied" | "partial" | "missing";
 export async function isPatchApplied(cwd: string, patchPath: string): Promise<boolean> {
   if (!existsSync(patchPath)) return false;
   const result = await runSubprocess({ command: "git", args: ["apply", "--check", "--reverse", "--whitespace=nowarn", patchPath], cwd });
   return result.exitCode === 0;
+}
+export async function checkPatchApplyState(cwd: string, patchPath: string): Promise<PatchApplyState> {
+  if (!existsSync(patchPath)) return "missing";
+  const reverseCheck = await runSubprocess({ command: "git", args: ["apply", "--check", "--reverse", "--whitespace=nowarn", patchPath], cwd });
+  if (reverseCheck.exitCode === 0) return "applied";
+  const forwardCheck = await runSubprocess({ command: "git", args: ["apply", "--check", "--whitespace=nowarn", patchPath], cwd });
+  return forwardCheck.exitCode === 0 ? "unapplied" : "partial";
 }
 function subprocessError(result: { stdout: string; stderr: string }): string { return result.stderr.trim() || result.stdout.trim(); }
 export async function applyPatch(cwd: string, patchPath: string): Promise<string> {

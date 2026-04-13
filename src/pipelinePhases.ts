@@ -4,7 +4,7 @@ import { createAgent } from "./agents/index.js";
 import { getConfig, renderConfigTemplate } from "./config/loader.js";
 import { resolveContext, type ContextFile } from "./defaults.js";
 import { createRunDir, formatTimestampId, resolveRunDir } from "./runDir.js";
-import { extractChangedFiles, findScopeViolations, formatScopeViolation, parseStructuredRefinement, renderStructuredPlanMarkdown, readGitStatusSnapshot, type StructuredTask } from "./scheduler.js";
+import { extractChangedFiles, findScopeViolations, formatScopeViolation, parseStructuredRefinement, renderStructuredPlanMarkdown, readGitStatusSnapshot, resolveCliRuntime, type CliRuntime, type StructuredTask } from "./scheduler.js";
 type RoleConfig = ReturnType<typeof getConfig>["defaults"]["roles"];
 type PipelineConfig = { roles: RoleConfig };
 type PlanTemplate = { name: string; sections: string[]; criteria: string[] };
@@ -19,10 +19,7 @@ export type ImplementOptions = { runId: string; cwd: string; config?: PipelineCo
 export type ReplanOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; feedback?: string | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
 export type ReviewResult = { success: boolean; passed: boolean; criteria: Array<{ name: string; status: "pass" | "fail"; details: string }> };
 export type ReviewOptions = { runId: string; cwd: string; config?: PipelineConfig | undefined; criteria?: string[] | undefined; onStatus?: ((msg: string) => void) | undefined; reporter?: ProgressReporter | undefined };
-export type CliRuntime = "native" | "windows-cmd";
-function resolveCliRuntime(): CliRuntime {
-  return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native";
-}
+export type { CliRuntime };
 
 function adaptPathForRuntime(filePath: string, runtime: CliRuntime): string {
   if (runtime !== "windows-cmd") return filePath;

@@ -47,11 +47,15 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 1.4 isPatchApplied() False Negatives
 
-- **Datei:** `src/scheduler.ts:254-258`
+- **Status:** **DONE**
+
+- **Datei:** `src/scheduler.ts`
 - **Ausloeser:** Patch wurde teilweise angewendet (einige Hunks applied, andere nicht)
 - **Effekt:** `git apply --check --reverse` gibt `exitCode !== 0` zurueck.
   Code interpretiert das als "nicht applied" und versucht erneut zu applyen → Merge-Konflikt.
-- **Fix:** Hunk-Level-Check oder `git diff` Vergleich statt `--reverse --check`.
+- **Fix:** Neue Funktion `checkPatchApplyState` liefert Tri-State (`applied`/`unapplied`/`partial`/`missing`)
+  via Reverse- plus Forward-Check. `mergeWaveResults` nutzt den Tri-State und meldet "partial" explizit
+  als manuelle Konfliktaufloesung, statt blind `applyPatch` aufzurufen.
 
 ---
 
@@ -135,13 +139,15 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 3.1 WSL-Erkennung unvollstaendig
 
-- **Status:** **OFFEN**
+- **Status:** **DONE**
 
-- **Datei:** `src/pipelinePhases.ts:24`
+- **Datei:** `src/scheduler.ts` (zentrale Helper) + Importe in `pipelinePhases.ts`, `parallelPipeline.ts`, `resumeAnalyzer.ts`
 - **Ausloeser:** WSL ohne `WSL_DISTRO_NAME` Environment-Variable (aeltere WSL, Custom-Setups)
 - **Effekt:** Runtime als "native" erkannt. `claude` wird direkt aufgerufen statt via `cmd.exe`.
   Falls nicht im PATH: "command not found".
-- **Fix:** Zusaetzlich `/proc/version` pruefen oder `wsl.exe` Existenz testen.
+- **Fix:** Shared `resolveCliRuntime`/`isWslRuntime` in `scheduler.ts` prueft zusaetzlich `WSL_INTEROP`
+  und `/proc/version` (regex `microsoft|wsl`). Ergebnis wird gecached. Vier duplizierte Call-Sites
+  ersetzt.
 
 ### 3.2 cmd.exe-Arguments nicht escaped
 
@@ -174,13 +180,15 @@ Die drei gefaehrlichsten Bereiche sind:
 
 ### 3.5 applyTaskPatchDirect() schreibt Datei vor State-Update
 
-- **Status:** **OFFEN**
+- **Status:** **DONE**
 
-- **Datei:** `src/resumeAnalyzer.ts:206-217`
+- **Datei:** `src/resumeAnalyzer.ts`
 - **Ausloeser:** File-Write gelingt, aber `getParallelTaskRecord()` wirft danach
 - **Effekt:** Dateien geschrieben, State nicht aktualisiert.
   Naechstes Resume applied den Patch nochmal → doppelter Inhalt moeglich.
-- **Fix:** State-Update vor File-Write, oder Rollback bei Fehler.
+- **Fix:** `getParallelTaskRecord` wird jetzt VOR dem `applyPatchDirect`-File-Write aufgerufen.
+  Bei fehlendem State-Record wird abgebrochen und ins merge-log geschrieben, ohne dass Dateien
+  angefasst werden.
 
 ### 3.6 Wave-Index ohne Bounds-Check
 

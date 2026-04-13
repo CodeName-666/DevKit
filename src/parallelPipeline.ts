@@ -31,12 +31,13 @@ import {
 import {
   applyPatch,
   buildDag,
+  checkPatchApplyState,
   computeWaves,
   executeTaskWorktree,
   findScopeViolations,
   formatScopeViolation,
-  isPatchApplied,
   parseStructuredRefinement,
+  resolveCliRuntime,
   runTaskPool,
   runTypecheck,
   type StructuredTask,
@@ -48,7 +49,6 @@ type PipelineConfig = { roles: RoleConfig };
 type ParallelReporter = NonNullable<ImplementOptions["reporter"]>;
 export type ParallelImplementOptions = ImplementOptions & { concurrency?: number; skipTypecheck?: boolean };
 export type ResumeOptions = { runId: string; cwd: string; config?: PipelineConfig; concurrency?: number; skipTypecheck?: boolean; verbose?: boolean; onStatus?: (msg: string) => void; reporter?: ParallelReporter };
-function resolveCliRuntime(): "native" | "windows-cmd" { return process.platform === "win32" || (process.platform === "linux" && Boolean(process.env.WSL_DISTRO_NAME)) ? "windows-cmd" : "native"; }
 function adaptPathForRuntime(filePath: string, runtime: "native" | "windows-cmd"): string {
   if (runtime !== "windows-cmd" || /^[A-Za-z]:[\\/]/.test(filePath)) return filePath;
   const mappedPath = /^\/mnt\/([A-Za-z])\/(.*)$/.exec(filePath);
@@ -99,23 +99,21 @@ function storeWaveResults(state: ParallelRunState, results: TaskExecutionResult[
   }
 }
 
+async function computeMergeError(cwd: string, patchPath: string): Promise<{ skip: boolean; error: string }> {
+  const applyState = await checkPatchApplyState(cwd, patchPath);
+  if (applyState === "applied") return { skip: true, error: "" };
+  if (applyState === "partial") return { skip: false, error: "Patch nur teilweise angewendet - manuelle Konfliktaufloesung erforderlich" };
+  if (applyState === "missing") return { skip: false, error: `Patch fehlt: ${patchPath}` };
+  return { skip: false, error: await applyPatch(cwd, patchPath) };
+}
 async function mergeWaveResults(cwd: string, runDir: ReturnType<typeof resolveRunDir>, waveNumber: number, state: ParallelRunState, results: TaskExecutionResult[]): Promise<string> {
   let index = 0;
   while (index < results.length) {
     const result = results[index];
     if (result?.status !== "success") { index += 1; continue; }
-    if (await isPatchApplied(cwd, result.patchPath)) {
-      appendMergeLog(runDir, `[wave ${waveNumber}] ${result.task.id} bereits gemerged, uebersprungen`);
-      index += 1; continue;
-    }
-    const mergeError = await applyPatch(cwd, result.patchPath);
-    appendMergeLog(runDir, mergeError === "" ? `[wave ${waveNumber}] ${result.task.id} gemerged` : `[wave ${waveNumber}] ${result.task.id} merge-fehler: ${mergeError}`);
-    if (mergeError !== "") {
-      const record = getParallelTaskRecord(state, result.task.id);
-      record.status = "error";
-      record.error = mergeError;
-      return mergeError;
-    }
+    const outcome = await computeMergeError(cwd, result.patchPath);
+    appendMergeLog(runDir, outcome.skip ? `[wave ${waveNumber}] ${result.task.id} bereits gemerged, uebersprungen` : outcome.error === "" ? `[wave ${waveNumber}] ${result.task.id} gemerged` : `[wave ${waveNumber}] ${result.task.id} merge-fehler: ${outcome.error}`);
+    if (outcome.error !== "") { const record = getParallelTaskRecord(state, result.task.id); record.status = "error"; record.error = outcome.error; return outcome.error; }
     index += 1;
   }
   return "";
